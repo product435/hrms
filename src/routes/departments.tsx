@@ -47,9 +47,9 @@ export const Route = createFileRoute("/departments")({
 });
 
 function DepartmentsPage() {
-  const { isHr, isSuperAdmin, isGeneralManager } = usePermissions();
-  const seesOrgHeadcount = isHr || isSuperAdmin || isGeneralManager;
-  const canSetSalesTeam = isHr || isSuperAdmin;
+  const { isHr, isSuperAdmin, isGeneralManager, isOperationalManager } = usePermissions();
+  const seesOrgHeadcount = isHr || isSuperAdmin || isGeneralManager || isOperationalManager;
+  const canSetSalesTeam = isHr || isSuperAdmin || isOperationalManager;
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");

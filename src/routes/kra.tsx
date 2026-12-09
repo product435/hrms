@@ -74,7 +74,7 @@ function draftsForSet(
 
 function KraPage() {
   const { role, user, isEmployee, isDeptHead, isGeneralManager } = usePermissions();
-  const canAuthor = role === "admin" || role === "hr";
+  const canAuthor = role === "admin" || role === "hr" || role === "operational_manager";
   const canAssign = canAuthor || isDeptHead;
   const [period, setPeriod] = useState(currentKraPeriod);
   const [tab, setTab] = useState(canAuthor ? "templates" : isDeptHead ? "targets" : "scores");
@@ -156,6 +156,8 @@ function KraPage() {
             period={period}
             canCalculate={canAssign || role === "team_lead" || isGeneralManager}
             canEnterManual={!isEmployee}
+            onGoToAssignments={canAssign ? () => setTab("assignments") : undefined}
+            {...(catalog.data ? { catalog: catalog.data } : {})}
             {...(user.employeeId != null ? { selfEmployeeId: user.employeeId } : {})}
           />
         </TabsContent>
@@ -630,7 +632,11 @@ function AssignmentEditor({
   const sets = useMemo(() => groupSets(templates, catalog), [templates, catalog]);
   const [employeeId, setEmployeeId] = useState("");
   const [setId, setSetId] = useState("");
-  const activeSetId = setId || sets[0]?.key || "";
+  // Never defaults to sets[0] -- only ever what closestSetKey actually
+  // matched for the selected employee (set explicitly in the Employee
+  // dropdown's onChange below), or whatever the admin picked by hand.
+  // Empty means the "Select KRA set" placeholder stays selected.
+  const activeSetId = setId;
 
   const save = useMutation({
     mutationFn: () => {
@@ -659,7 +665,16 @@ function AssignmentEditor({
               id="assign-employee"
               className={fieldClass}
               value={employeeId}
-              onChange={(event) => setEmployeeId(event.target.value)}
+              onChange={(event) => {
+                const nextEmployeeId = event.target.value;
+                setEmployeeId(nextEmployeeId);
+                const employee = catalog?.employees.find((item) => item.id === nextEmployeeId);
+                // Preselect the set that matches this employee's own
+                // designation/department (closestSetKey), or clear back
+                // to the "Select KRA set" placeholder if nothing matches
+                // -- never the previously-selected or first-in-list set.
+                setSetId(closestSetKey(sets, employee) ?? "");
+              }}
             >
               <option value="">Select employee</option>
               {(catalog?.employees ?? []).map((employee) => (
@@ -677,6 +692,7 @@ function AssignmentEditor({
               value={activeSetId}
               onChange={(event) => setSetId(event.target.value)}
             >
+              <option value="">Select KRA set</option>
               {sets.map((set) => (
                 <option key={set.key} value={set.key}>
                   {set.label} · {set.weight}
@@ -728,6 +744,42 @@ function AssignmentEditor({
   );
 }
 
+/**
+ * Same precedence kra_resolved_templates() already uses server-side when
+ * nothing is explicitly assigned (20260926000005_kra_kpi.sql): exact
+ * department+designation match first, then designation-only (template
+ * has no department set), then department-only (template has no
+ * designation set), then a fully generic department=null/designation=null
+ * set as the last resort. Returns null (never a first-in-list fallback)
+ * when nothing matches at any tier.
+ */
+function closestSetKey(
+  sets: ReturnType<typeof groupSets>,
+  employee?: { departmentId: string | null; designationId: string | null },
+): string | null {
+  if (!employee) return null;
+  const tiers: Array<(set: (typeof sets)[number]) => boolean> = [
+    (set) =>
+      (set.departmentId ?? null) === employee.departmentId &&
+      (set.designationId ?? null) === employee.designationId &&
+      (set.departmentId !== null || set.designationId !== null),
+    (set) =>
+      set.departmentId === null &&
+      employee.designationId !== null &&
+      (set.designationId ?? null) === employee.designationId,
+    (set) =>
+      set.designationId === null &&
+      employee.departmentId !== null &&
+      (set.departmentId ?? null) === employee.departmentId,
+    (set) => set.departmentId === null && set.designationId === null,
+  ];
+  for (const matchesTier of tiers) {
+    const match = sets.find(matchesTier);
+    if (match) return match.key;
+  }
+  return null;
+}
+
 function groupSets(templates: KraTemplate[], catalog?: KraCatalog) {
   const groups = new Map<string, KraTemplate[]>();
   templates.forEach((template) => {
@@ -746,6 +798,8 @@ function groupSets(templates: KraTemplate[], catalog?: KraCatalog) {
       label: `${designation} · ${department}`,
       weight: rows.reduce((sum, row) => sum + row.weightage, 0),
       templateIds: rows.map((row) => row.id),
+      departmentId: rows[0]?.departmentId ?? null,
+      designationId: rows[0]?.designationId ?? null,
     };
   });
 }
@@ -755,23 +809,31 @@ function ScoresPanel({
   canCalculate,
   canEnterManual,
   selfEmployeeId,
+  catalog,
+  onGoToAssignments,
 }: {
   period: string;
   canCalculate: boolean;
   canEnterManual: boolean;
   selfEmployeeId?: string | null;
+  catalog?: KraCatalog;
+  onGoToAssignments?: (() => void) | undefined;
 }) {
   const queryClient = useQueryClient();
   const grid = useQuery({
     queryKey: ["kra-grid", period],
     queryFn: () => kraService.scoreGrid(period),
   });
-  const people = useMemo(() => {
+  // Grid rows (one assigned KRA assessment, not one employee) per
+  // employeeId, used to enrich whichever employee is selected below --
+  // kept separate from the dropdown's own employee list so an employee
+  // with zero grid rows this month still appears and is still
+  // selectable, instead of being invisible because they have nothing
+  // assigned yet.
+  const scoredById = useMemo(() => {
     const map = new Map<
       string,
       {
-        id: string;
-        name: string;
         index: number | null;
         band: PerformanceBand;
         prorated: boolean;
@@ -781,8 +843,6 @@ function ScoresPanel({
     (grid.data ?? []).forEach((row) => {
       if (!map.has(row.employeeId)) {
         map.set(row.employeeId, {
-          id: row.employeeId,
-          name: row.employeeName,
           index: row.performanceIndex,
           band: row.band,
           prorated: row.prorated,
@@ -790,19 +850,31 @@ function ScoresPanel({
         });
       }
     });
-    return [...map.values()];
+    return map;
   }, [grid.data]);
+  // ALL active employees (same source/filtering the Assignments tab
+  // uses, kraService.catalog() -- already excludes resigned/inactive),
+  // sorted by name, each marked whether they have a KRA assignment this
+  // month -- never limited to only people who already have grid rows.
+  const people = useMemo(
+    () =>
+      [...(catalog?.employees ?? [])]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((employee) => ({ id: employee.id, name: employee.name, assigned: scoredById.has(employee.id) })),
+    [catalog, scoredById],
+  );
   const [employeeId, setEmployeeId] = useState("");
   const selectedId =
     employeeId ||
     (people.some((person) => person.id === selfEmployeeId) ? selfEmployeeId : people[0]?.id) ||
     "";
-  const selected = people.find((person) => person.id === selectedId);
+  const selectedScore = scoredById.get(selectedId);
   const rows = (grid.data ?? []).filter((row) => row.employeeId === selectedId);
+  const hasAssignment = rows.length > 0;
   const trend = useQuery({
     queryKey: ["kra-trend", selectedId, period],
     queryFn: () => kraService.trend(selectedId, period, 6),
-    enabled: Boolean(selectedId),
+    enabled: Boolean(selectedId) && hasAssignment,
   });
 
   // Goals linked to the selected employee's KRAs -- "supporting achievement
@@ -852,16 +924,9 @@ function ScoresPanel({
   if (people.length === 0) {
     return (
       <EmptyState
-        title="No KRAs for this month"
-        description="Save a template set and assign it, or publish a designation set. Auto scores stay blank until then."
+        title="No employees found"
+        description="Active employees will appear here once added to the directory."
         icon={LineChart}
-        action={
-          canCalculate ? (
-            <Button onClick={() => calculate.mutate()} disabled={calculate.isPending}>
-              {calculate.isPending ? "Calculating…" : "Calculate auto scores"}
-            </Button>
-          ) : undefined
-        }
       />
     );
   }
@@ -880,6 +945,7 @@ function ScoresPanel({
             {people.map((person) => (
               <option key={person.id} value={person.id}>
                 {person.name}
+                {person.assigned ? " • assigned" : ""}
               </option>
             ))}
           </select>
@@ -891,19 +957,32 @@ function ScoresPanel({
         ) : null}
       </div>
 
+      {!hasAssignment ? (
+        <EmptyState
+          title={`No KRA assigned for ${period}`}
+          description="Scores stay Not rated until a KRA set is assigned for this month."
+          icon={LineChart}
+          action={
+            onGoToAssignments ? (
+              <Button onClick={onGoToAssignments}>Assign a KRA set in the Assignments tab</Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
       <div className="grid gap-4 sm:grid-cols-2">
         <StatCard
           label="Performance index"
-          value={formatKraScore(selected?.index)}
-          hint={selected ? `${period} · ${selected.band}` : period}
+          value={formatKraScore(selectedScore?.index)}
+          hint={selectedScore ? `${period} · ${selectedScore.band}` : period}
           icon={LineChart}
         />
         <StatCard
           label="Measurement"
-          value={selected?.prorated ? "Pro-rated" : "Full month"}
+          value={selectedScore?.prorated ? "Pro-rated" : "Full month"}
           hint={
-            selected?.prorated && selected.measuredFrom
-              ? `Scores start ${selected.measuredFrom}`
+            selectedScore?.prorated && selectedScore.measuredFrom
+              ? `Scores start ${selectedScore.measuredFrom}`
               : "Joined before this month, or no joining date"
           }
         />
@@ -1044,6 +1123,8 @@ function ScoresPanel({
           </ul>
         )}
       </SectionCard>
+      </>
+      )}
     </div>
   );
 }

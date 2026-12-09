@@ -60,7 +60,7 @@ export const Route = createFileRoute("/assets")({
 function AssetsPage() {
   const { role, user, isLoading } = useSession();
   const isSelfService = role === "employee";
-  const canManage = role === "admin" || role === "hr";
+  const canManage = role === "admin" || role === "hr" || role === "operational_manager";
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");

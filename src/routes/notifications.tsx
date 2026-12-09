@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Check } from "lucide-react";
@@ -24,7 +25,10 @@ export const Route = createFileRoute("/notifications")({
   component: NotificationsPage,
 });
 
+const NOTIFICATION_PAGE_SIZE = 10;
+
 function NotificationsPage() {
+  const [visibleCount, setVisibleCount] = useState(NOTIFICATION_PAGE_SIZE);
   const queryClient = useQueryClient();
   const notifications = useQuery({
     queryKey: queryKeys.notifications.all,
@@ -32,6 +36,7 @@ function NotificationsPage() {
   });
 
   const unread = (notifications.data ?? []).filter((item) => !item.read).length;
+  const visibleNotifications = (notifications.data ?? []).slice(0, visibleCount);
 
   const markRead = useMutation({
     mutationFn: (id: string) => workplaceService.markRead(id),
@@ -89,42 +94,55 @@ function NotificationsPage() {
           icon={Bell}
         />
       ) : (
-        <SectionCard title="Inbox" bodyClassName="divide-y divide-border p-0">
-          <ul>
-            {(notifications.data ?? []).map((item) => {
-              const target = notificationTarget(item);
-              return (
-                <li key={item.id} className={item.read ? "bg-background" : "bg-primary/5"}>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <NotificationBody
-                      item={item}
-                      target={target}
-                      onOpen={() => markRead.mutate(item.id)}
-                    />
-                    <div className="flex items-center gap-2">
-                      {!item.read ? (
-                        <IconAction
-                          label="Mark read"
-                          variant="ghost"
-                          disabled={markRead.isPending}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            markRead.mutate(item.id);
-                          }}
-                        >
-                          <Check />
-                        </IconAction>
-                      ) : null}
-                      <StatusBadge
-                        status={item.read ? "Read" : "New"}
-                        tone={item.read ? "neutral" : "info"}
+        <SectionCard title="Inbox" bodyClassName="p-0">
+          <div className="max-h-[42rem] overflow-y-auto">
+            <ul className="divide-y divide-border">
+              {visibleNotifications.map((item) => {
+                const target = notificationTarget(item);
+                return (
+                  <li key={item.id} className={item.read ? "bg-background" : "bg-primary/5"}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <NotificationBody
+                        item={item}
+                        target={target}
+                        onOpen={() => markRead.mutate(item.id)}
                       />
+                      <div className="flex items-center gap-2">
+                        {!item.read ? (
+                          <IconAction
+                            label="Mark read"
+                            variant="ghost"
+                            disabled={markRead.isPending}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              markRead.mutate(item.id);
+                            }}
+                          >
+                            <Check />
+                          </IconAction>
+                        ) : null}
+                        <StatusBadge
+                          status={item.read ? "Read" : "New"}
+                          tone={item.read ? "neutral" : "info"}
+                        />
+                      </div>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  </li>
+                );
+              })}
+            </ul>
+            {visibleCount < (notifications.data ?? []).length ? (
+              <div className="border-t border-border p-3 text-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setVisibleCount((count) => count + NOTIFICATION_PAGE_SIZE)}
+                >
+                  Load more notifications
+                </Button>
+              </div>
+            ) : null}
+          </div>
         </SectionCard>
       )}
     </AppLayout>

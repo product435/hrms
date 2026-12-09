@@ -96,6 +96,7 @@ const ANNOUNCEMENT_ROLE_LABELS: Record<Role, string> = {
   hr: "HR",
   dept_head: "Department head",
   team_lead: "Team lead",
+  operational_manager: "Operational manager",
   employee: "Employee",
 };
 

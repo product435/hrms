@@ -122,9 +122,14 @@ export const kraService = {
     const [departments, designations, employees] = await Promise.all([
       supabase.from("departments").select("id,name,manager_id").order("name"),
       supabase.from("designations").select("id,name").order("name"),
+      // Active only (same statuses used elsewhere in the app, e.g.
+      // crm_owner_directory/project_people_directory): resigned/
+      // terminated/inactive employees never show up as assignable or
+      // scoreable here. employment_status defaults to "active" when null,
+      // matching the rest of the schema's own convention.
       supabase
         .from("employees")
-        .select("id,first_name,last_name,department_id,designation_id,joining_date")
+        .select("id,first_name,last_name,department_id,designation_id,joining_date,employment_status")
         .order("first_name"),
     ]);
     fail(departments.error);
@@ -140,13 +145,19 @@ export const kraService = {
         id: row.id,
         name: row.name ?? "Designation",
       })),
-      employees: (employees.data ?? []).map((row) => ({
-        id: row.id,
-        name: `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim() || "Employee",
-        departmentId: row.department_id,
-        designationId: row.designation_id,
-        joiningDate: row.joining_date,
-      })),
+      employees: (employees.data ?? [])
+        .filter((row) =>
+          ["active", "probation", "notice", "on-leave"].includes(
+            (row.employment_status ?? "active").toLowerCase(),
+          ),
+        )
+        .map((row) => ({
+          id: row.id,
+          name: `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim() || "Employee",
+          departmentId: row.department_id,
+          designationId: row.designation_id,
+          joiningDate: row.joining_date,
+        })),
     };
   },
 

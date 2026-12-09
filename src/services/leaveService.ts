@@ -349,4 +349,23 @@ export const leaveService = {
     void logAudit("leave_request_cancel", "leave_requests", id, null, { status: "cancelled" });
     return mapLeave(data);
   },
+  /**
+   * Permanently removes a cancelled or rejected leave request and its own
+   * (already-net-zero) ledger rows. Calls delete_leave_request
+   * (20261209110000_operational_manager_access.sql), which refuses a
+   * pending/approved request outright -- cancel or reject it first so its
+   * balance effect is already reversed before it can be deleted.
+   */
+  async deleteRequest(id: string) {
+    if (!isSupabaseConfigured || !supabase) return;
+    const client = supabase as unknown as {
+      rpc: (
+        fn: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ error: { message?: string } | null }>;
+    };
+    const { error } = await client.rpc("delete_leave_request", { p_request_id: id });
+    if (error) throw new Error(error.message || "Could not delete the request.");
+    void logAudit("leave_request_delete", "leave_requests", id, null, null);
+  },
 };

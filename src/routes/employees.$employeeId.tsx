@@ -98,7 +98,7 @@ export const Route = createFileRoute("/employees/$employeeId")({
 function EmployeeDetailPage() {
   const { employeeId } = Route.useParams();
   const { tab: initialTab } = Route.useSearch();
-  const { role, user, canManageTeam, isSuperAdmin, isHr } = usePermissions();
+  const { role, user, canManageTeam, isSuperAdmin, isHr, isOperationalManager } = usePermissions();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState(initialTab ?? "personal");
   const employee = useQuery({
@@ -107,10 +107,10 @@ function EmployeeDetailPage() {
   });
   const emp = employee.data;
   const fullName = emp ? `${emp.firstName} ${emp.lastName}` : "";
-  const canManage = canManageTeam;
+  const canManage = canManageTeam && !isOperationalManager;
   const isOwnProfile = employeeId === (user.employeeId ?? user.id);
   const canEditHrFields = isSuperAdmin || isHr;
-  const canEditProfile = canEditHrFields || isOwnProfile;
+  const canEditProfile = !isOperationalManager && (canEditHrFields || isOwnProfile);
   const canChangeEmploymentStatus = canEditHrFields && !isOwnProfile;
 
   // Fields a plain employee can edit on their own row -- matches exactly

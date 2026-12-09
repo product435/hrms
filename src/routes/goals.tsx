@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   AlertDialog,
+  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -83,7 +84,7 @@ function displayStatus(goal: Goal, today: string): { label: string; tone?: "dang
 function GoalsPage() {
   const { role, user, isLoading, isLead } = usePermissions();
   const isSelfService = role === "employee";
-  const canManageAny = role === "admin" || role === "hr";
+  const canManageAny = role === "admin" || role === "hr" || role === "operational_manager";
   const myEmployeeId = user.employeeId ?? user.id;
   const today = new Date().toISOString().slice(0, 10);
   const period = currentKraPeriod();
@@ -173,7 +174,7 @@ function GoalsPage() {
   const submitProgress = useMutation({
     mutationFn: (vars: { goalId: string; progress?: number; remarks?: string }) =>
       talentService.submitGoalProgress(vars.goalId, {
-        progress: vars.progress,
+        ...(vars.progress !== undefined ? { progress: vars.progress } : {}),
         remarks: vars.remarks ?? null,
       }),
     onSuccess: (_data, vars) => {
@@ -251,10 +252,14 @@ function GoalsPage() {
       setDeleteDialog(null);
       void queryClient.invalidateQueries({ queryKey: ["goals"] });
     },
-    onError: (e) =>
+    onError: (e) => {
+      const message = e instanceof Error ? e.message : "Supabase request failed.";
       toast.error("Could not delete goal", {
-        description: e instanceof Error ? e.message : "Supabase request failed.",
-      }),
+        description: /42501/.test(message)
+          ? "You don't have permission to do this."
+          : message,
+      });
+    },
   });
 
   const data = goals.data ?? [];
@@ -402,6 +407,13 @@ function GoalsPage() {
           };
           const canEditOwnStatus = canEditGoal(row) && row.status !== "completed";
           const canReviewRow = canReview(row);
+          // Reuses the existing permission flags already computed per row
+          // (no hardcoded role names): the goal's own owner/creator, or
+          // anyone who can already manage/review goals in general
+          // (Super Admin, HR, or a lead), matching exactly who
+          // delete_goal()'s own backend check (can_manage_employee(...)
+          // or admin/hr) would actually allow.
+          const canDeleteRow = canEditGoal(row) || canManageAny || isLead;
           return (
             <div className="space-y-1">
               <div className="flex items-center gap-1">
@@ -441,6 +453,16 @@ function GoalsPage() {
                     <Pencil className="size-3.5" />
                   </IconAction>
                 ) : null}
+                {canDeleteRow ? (
+                  <IconAction
+                    label="Delete goal"
+                    variant="ghost"
+                    className="size-6"
+                    onClick={() => setDeleteDialog({ goalId: row.id, title: row.title })}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </IconAction>
+                ) : null}
               </div>
               {row.managerReviewReason ? (
                 <p
@@ -451,21 +473,9 @@ function GoalsPage() {
                 </p>
               ) : null}
               {canReviewRow ? (
-                <div className="flex items-center gap-1">
-                  <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={openReview}>
-                    Review
-                  </Button>
-                  {canManageAny ? (
-                    <IconAction
-                      label="Delete goal"
-                      variant="ghost"
-                      className="size-6"
-                      onClick={() => setDeleteDialog({ goalId: row.id, title: row.title })}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </IconAction>
-                  ) : null}
-                </div>
+                <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={openReview}>
+                  Review
+                </Button>
               ) : null}
             </div>
           );
@@ -725,20 +735,22 @@ function GoalsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete "{deleteDialog?.title}"?</AlertDialogTitle>
+            <AlertDialogTitle>Delete goal?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes the goal. This cannot be undone.
+              This permanently deletes "{deleteDialog?.title}" and its progress updates.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteGoalMutation.isPending}>Cancel</AlertDialogCancel>
-            <Button
-              variant="destructive"
+            <AlertDialogAction
               disabled={deleteGoalMutation.isPending}
-              onClick={() => deleteDialog && deleteGoalMutation.mutate(deleteDialog.goalId)}
+              onClick={(event) => {
+                event.preventDefault();
+                if (deleteDialog) deleteGoalMutation.mutate(deleteDialog.goalId);
+              }}
             >
-              {deleteGoalMutation.isPending ? "Deleting…" : "Delete"}
-            </Button>
+              {deleteGoalMutation.isPending ? "Deleting…" : "Delete goal"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, CalendarPlus, Check, ClipboardList, X } from "lucide-react";
+import { Ban, CalendarPlus, Check, ClipboardList, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { IconAction } from "@/components/common/IconAction";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -134,10 +134,10 @@ export const Route = createFileRoute("/leave")({
 });
 
 function LeavePage() {
-  const { role, user, canDecideApprovals } = usePermissions();
+  const { role, user, canDecideApprovals, isOperationalManager } = usePermissions();
   const { status: initialStatus } = Route.useSearch();
   const isSelfService = role === "employee";
-  const canDecide = canDecideApprovals;
+  const canDecide = canDecideApprovals && !isOperationalManager;
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
@@ -265,6 +265,19 @@ function LeavePage() {
       toast.error("Could not cancel the request", { description: errorDescription(error) }),
   });
 
+  const [deleteTarget, setDeleteTarget] = useState<LeaveRequest | null>(null);
+  const deleteRequest = useMutation({
+    mutationFn: (id: string) => leaveService.deleteRequest(id),
+    onSuccess: () => {
+      toast.success("Leave request deleted");
+      setDeleteTarget(null);
+      queryClient.invalidateQueries({ queryKey: ["leave"] });
+      queryClient.invalidateQueries({ queryKey: ["leave-ledger"] });
+    },
+    onError: (error) =>
+      toast.error("Could not delete the request", { description: errorDescription(error) }),
+  });
+
   const columns = useMemo<Column<LeaveRequest>[]>(
     () => [
       ...(isSelfService
@@ -344,7 +357,17 @@ function LeavePage() {
                   (row.status === "pending" || row.status === "approved") &&
                   (isOwnRequest || canDecide);
                 const withdrawing = isOwnRequest && row.status === "pending";
-                if (!canDecideThis && !canCancelThis) {
+                // Delete is only ever offered on an already-cancelled or
+                // -rejected request -- matching delete_leave_request()'s own
+                // server-side rule that a pending/approved request must be
+                // cancelled/rejected first, so its balance effect is already
+                // reversed before it can be removed. Available to admin/hr/
+                // general manager/lead/operational manager for anyone's
+                // request, and to the employee themself for their own.
+                const canDeleteThis =
+                  (canDecide || isOwnRequest) &&
+                  (row.status === "cancelled" || row.status === "rejected");
+                if (!canDecideThis && !canCancelThis && !canDeleteThis) {
                   return <span className="text-xs text-muted-foreground">Closed</span>;
                 }
                 return (
@@ -382,6 +405,16 @@ function LeavePage() {
                         <Ban />
                       </IconAction>
                     ) : null}
+                    {canDeleteThis ? (
+                      <IconAction
+                        label="Delete"
+                        variant="ghost"
+                        disabled={deleteRequest.isPending}
+                        onClick={() => setDeleteTarget(row)}
+                      >
+                        <Trash2 />
+                      </IconAction>
+                    ) : null}
                   </div>
                 );
               },
@@ -389,7 +422,7 @@ function LeavePage() {
           ]
         : []),
     ],
-    [canDecide, cancel.isPending, decide, isSelfService, user, monthlyCapFlags.data],
+    [canDecide, cancel.isPending, decide, deleteRequest.isPending, isSelfService, user, monthlyCapFlags.data],
   );
 
   const pendingCount = (requests.data ?? []).filter((r) => r.status === "pending").length;
@@ -424,7 +457,9 @@ function LeavePage() {
         eyebrow="Time off"
         title={isSelfService ? "My leave" : "Leave management"}
         description={
-          isSelfService
+          isOperationalManager
+            ? "View organisation-wide leave requests and balances, and apply for your own leave."
+            : isSelfService
             ? "Track your balance, apply for time off, and withdraw or cancel a request."
             : "Review, approve, reject, or cancel leave requests and monitor team availability."
         }
@@ -585,8 +620,12 @@ function LeavePage() {
               No ledger entries in this range.
             </p>
           ) : (
-          <ul>
-            {visibleLedger.slice(0, 8).map((entry) => (
+          // Fixed max-height, ~5 rows (each row is py-3 + text-sm, roughly
+          // 2.75rem tall) with its own internal scrollbar for older entries,
+          // instead of every entry stretching the page -- date filters and
+          // the underlying list are otherwise unchanged.
+          <ul className="max-h-[14rem] overflow-y-auto">
+            {visibleLedger.map((entry) => (
               <li
                 key={entry.id}
                 className="flex items-center justify-between gap-3 px-5 py-3 text-sm"
@@ -754,6 +793,40 @@ function LeavePage() {
               cancelTarget?.status === "pending"
                 ? "Withdraw request"
                 : "Cancel request"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => {
+          if (!next && !deleteRequest.isPending) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete leave request?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget
+                ? `${deleteTarget.employeeName || "This request"} · ${dayMonth(deleteTarget.from)} – ${dayMonth(deleteTarget.to)}. This permanently removes the record. Its balance was already restored when it was ${deleteTarget.status}.`
+                : "This permanently removes the record."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteRequest.isPending}
+            >
+              Keep request
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteTarget && deleteRequest.mutate(deleteTarget.id)}
+              disabled={deleteRequest.isPending}
+            >
+              {deleteRequest.isPending ? "Deleting…" : "Delete request"}
             </Button>
           </DialogFooter>
         </DialogContent>

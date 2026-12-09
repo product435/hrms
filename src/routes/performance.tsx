@@ -54,7 +54,7 @@ export const Route = createFileRoute("/performance")({
 
 function PerformancePage() {
   const { role, user, isLead, isDeptHead } = usePermissions();
-  const isAdmin = role === "admin" || role === "hr";
+  const isAdmin = role === "admin" || role === "hr" || role === "operational_manager";
   const queryClient = useQueryClient();
   const reviews = useQuery({
     queryKey: ["performance-reviews", role, user.employeeId],
@@ -78,8 +78,9 @@ function PerformancePage() {
   }, [kraIndexes.data]);
 
   // RLS already scopes reviews.data correctly per role (self_select for
-  // employee, self_select + manager_view_team for manager, admin_hr_all for
-  // admin/hr) -- no client-side filtering by employee/manager needed here.
+  // employee, self_select + manager_view_team for manager, and organization
+  // wide for admin/hr/operational_manager) -- no client-side filtering by
+  // employee/manager needed here.
   const data = reviews.data ?? [];
   const distinctCycles = new Set(data.map((r) => r.cycle).filter(Boolean));
   const activeCycles = new Set(

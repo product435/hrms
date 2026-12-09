@@ -101,5 +101,6 @@ export const ROLE_LABELS: Record<Role, string> = {
   hr: "HR",
   dept_head: "Department Head",
   team_lead: "Team Lead",
+  operational_manager: "Operational Manager",
   employee: "Employee",
 };

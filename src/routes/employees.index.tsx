@@ -58,7 +58,15 @@ function EmployeesPage() {
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("all");
   const [status, setStatus] = useState("all");
-  const { role, user, isLoading, isTeamLead, isGeneralManager, isSuperAdmin } = usePermissions();
+  const {
+    role,
+    user,
+    isLoading,
+    isTeamLead,
+    isGeneralManager,
+    isSuperAdmin,
+    isOperationalManager,
+  } = usePermissions();
   // A general_manager's default view stays org-wide (matching the rest of
   // the app for that role), but they can still opt into exactly the "My
   // Team" scope a team_lead already has -- a toggle, not the unconditional
@@ -359,9 +367,11 @@ function EmployeesPage() {
             <Button variant="outline" onClick={exportEmployees} disabled={employees.isLoading}>
               <Download className="size-4" /> Export
             </Button>
-            <Button onClick={openAdd}>
-              <UserPlus className="size-4" /> Add employee
-            </Button>
+            {!isOperationalManager ? (
+              <Button onClick={openAdd}>
+                <UserPlus className="size-4" /> Add employee
+              </Button>
+            ) : null}
           </>
         }
       />

@@ -473,8 +473,8 @@ function WorkPage() {
 }
 
 function TasksPanel() {
-  const { isLead, isHr, isSuperAdmin, user } = usePermissions();
-  const canAssign = isLead || isHr || isSuperAdmin;
+  const { isLead, isHr, isSuperAdmin, isOperationalManager, user } = usePermissions();
+  const canAssign = isLead || isHr || isSuperAdmin || isOperationalManager;
   const me = user.employeeId ?? "";
   const queryClient = useQueryClient();
   const tasks = useQuery({ queryKey: ["work", "tasks"], queryFn: () => workService.listTasks() });
@@ -1361,10 +1361,11 @@ function toPayload(values: ReportFormValues) {
 }
 
 function TeamPanel() {
-  const { user, isLead, isHr, isSuperAdmin, isDeptHead, isGeneralManager } = usePermissions();
+  const { user, isLead, isHr, isSuperAdmin, isDeptHead, isGeneralManager, isOperationalManager } =
+    usePermissions();
   const me = user.employeeId ?? "";
   const queryClient = useQueryClient();
-  const canReview = isLead || isHr || isSuperAdmin || isDeptHead;
+  const canReview = isLead || isHr || isSuperAdmin || isDeptHead || isOperationalManager;
   // A General Manager reads every report in the organisation but does not review them.
   const canSeeTeam = canReview || isGeneralManager;
   const reports = useQuery({

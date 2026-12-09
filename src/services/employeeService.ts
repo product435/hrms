@@ -172,7 +172,7 @@ export const employeeService = {
     lastName: string;
     email: string;
     employeeCode: string;
-    departmentId?: string;
+    departmentId?: string | undefined;
     designationId?: string;
     employmentType: string;
     joiningDate: string;
@@ -229,7 +229,7 @@ export const employeeService = {
         last_name: lastName,
         email,
         employee_code: employeeCode,
-        department_id: input.departmentId,
+        department_id: input.departmentId || null,
         designation_id: input.designationId || null,
         employment_type: employmentType,
         // Admin-created employees are active immediately -- the admin is

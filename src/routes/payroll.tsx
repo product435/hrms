@@ -35,10 +35,25 @@ import {
   salaryGross,
   type CurrentSalaryStructure,
 } from "@/services/payrollService";
-import { useSession } from "@/hooks/useSession";
+import { usePermissions } from "@/hooks/usePermissions";
 import { requireAuthForPath } from "@/lib/auth-guard";
 import { compactInr, inr, shortDate } from "@/lib/format";
 import type { Payslip } from "@/types";
+
+function payrollMutationError(title: string, error: unknown) {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  if (code === "42501") {
+    console.error("Payroll permission error:", error);
+    toast.error("You don't have permission to do this");
+    return;
+  }
+  toast.error(title, {
+    description: error instanceof Error ? error.message : "Supabase request failed.",
+  });
+}
 
 export const Route = createFileRoute("/payroll")({
   beforeLoad: () => requireAuthForPath("/payroll"),
@@ -72,10 +87,7 @@ function PayrollPage() {
       void queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
       void queryClient.invalidateQueries({ queryKey: ["payslips"] });
     },
-    onError: (e) =>
-      toast.error("Could not start payroll run", {
-        description: e instanceof Error ? e.message : "Supabase request failed.",
-      }),
+    onError: (error) => payrollMutationError("Could not start payroll run", error),
   });
   const processRun = useMutation({
     mutationFn: (runId: string) => payrollService.processRun(runId),
@@ -83,10 +95,7 @@ function PayrollPage() {
       toast.success("Payroll run processed", { description: "Ready for approval." });
       void queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
     },
-    onError: (e) =>
-      toast.error("Could not process payroll run", {
-        description: e instanceof Error ? e.message : "Supabase request failed.",
-      }),
+    onError: (error) => payrollMutationError("Could not process payroll run", error),
   });
   const approveRun = useMutation({
     mutationFn: (runId: string) => payrollService.approveRun(runId),
@@ -97,10 +106,7 @@ function PayrollPage() {
       void queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
       void queryClient.invalidateQueries({ queryKey: ["payslips"] });
     },
-    onError: (e) =>
-      toast.error("Could not approve payroll run", {
-        description: e instanceof Error ? e.message : "Supabase request failed.",
-      }),
+    onError: (error) => payrollMutationError("Could not approve payroll run", error),
   });
   const rejectRun = useMutation({
     mutationFn: (runId: string) => payrollService.rejectRun(runId),
@@ -108,14 +114,12 @@ function PayrollPage() {
       toast.success("Payroll run rejected", { description: "Sent back to draft for correction." });
       void queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
     },
-    onError: (e) =>
-      toast.error("Could not reject payroll run", {
-        description: e instanceof Error ? e.message : "Supabase request failed.",
-      }),
+    onError: (error) => payrollMutationError("Could not reject payroll run", error),
   });
-  const { role, user } = useSession();
+  const { role, user, isSuperAdmin, isHr } = usePermissions();
   const isSelfService = role === "employee";
-  const canEditSalary = role === "admin" || role === "hr";
+  const canManagePayroll = isSuperAdmin || isHr;
+  const canEditSalary = canManagePayroll;
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
 
@@ -242,11 +246,11 @@ function PayrollPage() {
             : "Monthly payroll runs, payout status and per-employee payslip detail."
         }
         actions={
-          isSelfService ? null : (
+          canManagePayroll ? (
             <Button onClick={() => startRun.mutate()} disabled={startRun.isPending}>
               <Wallet className="size-4" /> {startRun.isPending ? "Starting…" : "Start payroll run"}
             </Button>
-          )
+          ) : null
         }
       />
 
@@ -336,34 +340,36 @@ function PayrollPage() {
                     {shortDate(run.payDate)}
                   </span>
                   <StatusBadge status={run.status} />
-                  {run.status === "draft" ? (
-                    <IconAction
-                      label={processRun.isPending ? "Processing…" : "Process"}
-                      variant="outline"
-                      disabled={processRun.isPending}
-                      onClick={() => processRun.mutate(run.id)}
-                    >
-                      <Play />
-                    </IconAction>
-                  ) : run.status === "processed" ? (
-                    <div className="flex items-center gap-2">
+                  {canManagePayroll ? (
+                    run.status === "draft" ? (
                       <IconAction
-                        label={approveRun.isPending ? "Approving…" : "Approve"}
-                        variant="default"
-                        disabled={approveRun.isPending || rejectRun.isPending}
-                        onClick={() => approveRun.mutate(run.id)}
+                        label={processRun.isPending ? "Processing…" : "Process"}
+                        variant="outline"
+                        disabled={processRun.isPending}
+                        onClick={() => processRun.mutate(run.id)}
                       >
-                        <Check />
+                        <Play />
                       </IconAction>
-                      <IconAction
-                        label={rejectRun.isPending ? "Rejecting…" : "Reject"}
-                        variant="ghost"
-                        disabled={approveRun.isPending || rejectRun.isPending}
-                        onClick={() => rejectRun.mutate(run.id)}
-                      >
-                        <X />
-                      </IconAction>
-                    </div>
+                    ) : run.status === "processed" ? (
+                      <div className="flex items-center gap-2">
+                        <IconAction
+                          label={approveRun.isPending ? "Approving…" : "Approve"}
+                          variant="default"
+                          disabled={approveRun.isPending || rejectRun.isPending}
+                          onClick={() => approveRun.mutate(run.id)}
+                        >
+                          <Check />
+                        </IconAction>
+                        <IconAction
+                          label={rejectRun.isPending ? "Rejecting…" : "Reject"}
+                          variant="ghost"
+                          disabled={approveRun.isPending || rejectRun.isPending}
+                          onClick={() => rejectRun.mutate(run.id)}
+                        >
+                          <X />
+                        </IconAction>
+                      </div>
+                    ) : null
                   ) : null}
                 </div>
               </li>

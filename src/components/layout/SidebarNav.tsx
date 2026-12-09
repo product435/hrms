@@ -23,7 +23,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <nav className="scroll-slim flex-1 overflow-y-auto px-3 py-4">
-        {role === "employee" ? (
+        {role === "employee" || role === "operational_manager" ? (
           <ul className="mb-5 space-y-1">
             <li>
               <Link

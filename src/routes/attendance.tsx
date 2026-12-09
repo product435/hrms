@@ -117,10 +117,11 @@ function downloadCsv(filename: string, csv: string) {
 }
 
 function AttendancePage() {
-  const { role, user, isEmployee, isLead, isHr, isSuperAdmin } = usePermissions();
+  const { role, user, isEmployee, isLead, isHr, isSuperAdmin, isOperationalManager } =
+    usePermissions();
   const isSelfService = role === "employee";
-  const canReview = (isLead || isHr || isSuperAdmin) && !isEmployee;
-  const canExport = isHr || isSuperAdmin;
+  const canReview = (isLead || isHr || isSuperAdmin || isOperationalManager) && !isEmployee;
+  const canExport = isHr || isSuperAdmin || isOperationalManager;
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");

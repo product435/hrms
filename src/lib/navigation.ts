@@ -80,13 +80,13 @@ export const navSections: NavSection[] = [
         label: "Departments",
         to: "/departments",
         icon: Building2,
-        roles: ["admin", "dept_head"],
+        roles: ["admin", "dept_head", "operational_manager"],
       },
       {
         label: "Designations",
         to: "/designations",
         icon: BriefcaseBusiness,
-        roles: ["admin"],
+        roles: ["admin", "operational_manager"],
       },
       { label: "Onboarding", to: "/onboarding", icon: UserPlus, roles: ["admin", "hr"] },
       { label: "Recruitment", to: "/recruitment", icon: Briefcase, roles: ["admin", "hr"] },
@@ -102,7 +102,13 @@ export const navSections: NavSection[] = [
         roles: ATTENDANCE_ROUTE_ROLES,
       },
       workNavItem,
-      { label: "Shifts", to: "/shifts", icon: CalendarClock, roles: STAFF_ROLES },
+      // Not one of Operational Manager's 20 permitted modules.
+      {
+        label: "Shifts",
+        to: "/shifts",
+        icon: CalendarClock,
+        roles: ["admin", "general_manager", "hr", "dept_head", "team_lead"],
+      },
       { label: "Leave", to: "/leave", icon: ClipboardList, roles: ALL },
     ],
   },
@@ -113,7 +119,7 @@ export const navSections: NavSection[] = [
         label: "Payroll",
         to: "/payroll",
         icon: BadgeIndianRupee,
-        roles: ["admin", "hr", "employee"],
+        roles: ["admin", "hr", "employee", "operational_manager"],
       },
       { label: "Expenses", to: "/expenses", icon: Receipt, roles: ALL },
     ],
@@ -128,7 +134,14 @@ export const navSections: NavSection[] = [
       { label: "Goals", to: "/goals", icon: Target, roles: ALL },
       { label: "Performance", to: "/performance", icon: ChartBar, roles: ALL },
       kraNavItem,
-      { label: "AI Insights", to: "/insights", icon: Sparkles, roles: STAFF_ROLES },
+      // Not one of Operational Manager's 20 permitted modules -- excluded
+      // explicitly; every other STAFF_ROLES member keeps this unchanged.
+      {
+        label: "AI Insights",
+        to: "/insights",
+        icon: Sparkles,
+        roles: ["admin", "general_manager", "hr", "dept_head", "team_lead"],
+      },
     ],
   },
   {
@@ -136,8 +149,20 @@ export const navSections: NavSection[] = [
     items: [
       projectsNavItem,
       { label: "Assets", to: "/assets", icon: LaptopMinimal, roles: ALL },
-      { label: "Documents", to: "/documents", icon: FileText, roles: ALL },
-      { label: "HR Helpdesk", to: "/helpdesk", icon: LifeBuoy, roles: ALL },
+      // Not one of Operational Manager's 20 permitted modules.
+      {
+        label: "Documents",
+        to: "/documents",
+        icon: FileText,
+        roles: ["admin", "general_manager", "hr", "dept_head", "team_lead", "employee"],
+      },
+      // Not one of Operational Manager's 20 permitted modules.
+      {
+        label: "HR Helpdesk",
+        to: "/helpdesk",
+        icon: LifeBuoy,
+        roles: ["admin", "general_manager", "hr", "dept_head", "team_lead", "employee"],
+      },
     ],
   },
   {
@@ -145,7 +170,12 @@ export const navSections: NavSection[] = [
     items: [
       { label: "Role management", to: "/roles", icon: ShieldCheck, roles: ["admin"] },
       { label: "Reports & Analytics", to: "/reports", icon: ChartBar, roles: STAFF_ROLES },
-      { label: "Activity History", to: "/audit", icon: Activity, roles: ["admin", "hr"] },
+      {
+        label: "Activity History",
+        to: "/audit",
+        icon: Activity,
+        roles: ["admin", "hr", "operational_manager"],
+      },
       { label: "Settings", to: "/settings", icon: Settings, roles: STAFF_ROLES },
     ],
   },

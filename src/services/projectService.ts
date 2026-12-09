@@ -31,6 +31,12 @@ interface PersonRow {
   last_name?: string | null;
 }
 
+interface PeopleDirectoryRow {
+  id: string;
+  full_name: string | null;
+  avatar_url: string | null;
+}
+
 interface ProjectRow {
   id: string;
   name: string;
@@ -52,7 +58,8 @@ interface MemberRow {
   employee_id: string;
   role_in_project: ProjectRole;
   added_at: string;
-  employee?: PersonRow | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
 }
 
 interface TaskRow {
@@ -86,7 +93,48 @@ function personName(p?: PersonRow | null, fallback = "Unknown") {
   return name || fallback;
 }
 
-function mapProject(row: ProjectRow): ProjectSummary {
+/**
+ * Raw embedded joins to employees (owner:employees!..., assignee:
+ * employees!..., author:employees!...) depend on the CALLER's own
+ * employees-table RLS to resolve -- blocked for anyone who cannot
+ * otherwise see that person's employees row (e.g. Operational Manager's
+ * read-only employees policy, or ordinary org-scoping), so the joined
+ * object comes back null and personName() silently falls back to
+ * "Unknown"/"Unassigned". project_people_directory() is a SECURITY
+ * DEFINER RPC (confirmed to check the caller has access to this specific
+ * project first, same as list_project_members()) that resolves real
+ * names regardless of the caller's own employees RLS -- used here to
+ * override personName()'s fallback whenever a better name is available.
+ */
+async function fetchPeopleDirectory(
+  projectId: string,
+): Promise<Map<string, { fullName: string; avatarUrl: string | null }>> {
+  const db = database();
+  const { data, error } = await db.rpc("project_people_directory", { p_project_id: projectId });
+  if (error) throw new Error(error.message);
+  const map = new Map<string, { fullName: string; avatarUrl: string | null }>();
+  (Array.isArray(data) ? (data as PeopleDirectoryRow[]) : []).forEach((row) => {
+    map.set(row.id, {
+      fullName: row.full_name?.trim() || "Employee",
+      avatarUrl: row.avatar_url ?? null,
+    });
+  });
+  return map;
+}
+
+function directoryName(
+  directory: Map<string, { fullName: string; avatarUrl: string | null }> | undefined,
+  id: string | null | undefined,
+  fallback: string,
+): string {
+  if (!id) return fallback;
+  return directory?.get(id)?.fullName ?? fallback;
+}
+
+function mapProject(
+  row: ProjectRow,
+  directory?: Map<string, { fullName: string; avatarUrl: string | null }>,
+): ProjectSummary {
   const tasks = row.tasks ?? [];
   return {
     id: row.id,
@@ -95,7 +143,7 @@ function mapProject(row: ProjectRow): ProjectSummary {
     status: row.status ?? "planning",
     priority: row.priority ?? "medium",
     ownerId: row.owner_id ?? null,
-    ownerName: personName(row.owner, "Unassigned"),
+    ownerName: directoryName(directory, row.owner_id, personName(row.owner, "Unassigned")),
     startDate: row.start_date ?? null,
     dueDate: row.due_date ?? null,
     archivedAt: row.archived_at ?? null,
@@ -110,20 +158,23 @@ function mapMember(row: MemberRow): ProjectMember {
     id: row.id,
     projectId: row.project_id,
     employeeId: row.employee_id,
-    name: personName(row.employee),
+    name: row.full_name?.trim() || "Employee",
     role: row.role_in_project,
     addedAt: row.added_at,
   };
 }
 
-function mapTask(row: TaskRow): ProjectTask {
+function mapTask(
+  row: TaskRow,
+  directory?: Map<string, { fullName: string; avatarUrl: string | null }>,
+): ProjectTask {
   return {
     id: row.id,
     projectId: row.project_id,
     title: row.title,
     description: row.description ?? "",
     assignedTo: row.assigned_to,
-    assignedToName: personName(row.assignee),
+    assignedToName: directoryName(directory, row.assigned_to, personName(row.assignee)),
     priority: row.priority,
     status: row.status,
     dueDate: row.due_date ?? null,
@@ -132,12 +183,15 @@ function mapTask(row: TaskRow): ProjectTask {
   };
 }
 
-function mapMessage(row: MessageRow): ProjectMessage {
+function mapMessage(
+  row: MessageRow,
+  directory?: Map<string, { fullName: string; avatarUrl: string | null }>,
+): ProjectMessage {
   return {
     id: row.id,
     projectId: row.project_id,
     authorId: row.author_id ?? null,
-    authorName: personName(row.author),
+    authorName: directoryName(directory, row.author_id, personName(row.author)),
     bodyText: row.body_text,
     mentions: row.mentions ?? [],
     createdAt: row.created_at,
@@ -150,9 +204,6 @@ const PROJECT_SELECT =
   "id,name,description,status,priority,owner_id,start_date,due_date,archived_at," +
   "owner:employees!projects_owner_id_fkey(first_name,last_name)," +
   "project_members(count),tasks(status)";
-const MEMBER_SELECT =
-  "id,project_id,employee_id,role_in_project,added_at," +
-  "employee:employees!project_members_employee_id_fkey(first_name,last_name)";
 const TASK_SELECT =
   "id,project_id,title,description,assigned_to,priority,status,due_date,completed_at,source_message_id," +
   "assignee:employees!tasks_assigned_to_fkey(first_name,last_name)";
@@ -170,7 +221,7 @@ export async function listProjects(
   if (!opts.includeArchived) query = query.is("archived_at", null);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
-  return ((data ?? []) as ProjectRow[]).map(mapProject);
+  return ((data ?? []) as ProjectRow[]).map((row) => mapProject(row));
 }
 
 export async function getProject(projectId: string): Promise<ProjectSummary | null> {
@@ -181,7 +232,9 @@ export async function getProject(projectId: string): Promise<ProjectSummary | nu
     .eq("id", projectId)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return data ? mapProject(data as ProjectRow) : null;
+  if (!data) return null;
+  const directory = await fetchPeopleDirectory(projectId);
+  return mapProject(data as ProjectRow, directory);
 }
 
 export async function createProject(input: CreateProjectInput): Promise<string> {
@@ -225,7 +278,13 @@ export async function updateProject(
   if (patch.dueDate !== undefined) row["due_date"] = patch.dueDate || null;
   if (patch.archived !== undefined)
     row["archived_at"] = patch.archived ? new Date().toISOString() : null;
-  const { error } = await db.from("projects").update(row).eq("id", projectId);
+  const { error } = await db.rpc("update_project", { p_project_id: projectId, p_patch: row });
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteProject(projectId: string): Promise<void> {
+  const db = database();
+  const { error } = await db.rpc("delete_project", { p_project_id: projectId });
   if (error) throw new Error(error.message);
 }
 
@@ -259,11 +318,7 @@ export async function listProjectMemberDirectory(): Promise<ProjectMemberOption[
 
 export async function listProjectMembers(projectId: string): Promise<ProjectMember[]> {
   const db = database();
-  const { data, error } = await db
-    .from("project_members")
-    .select(MEMBER_SELECT)
-    .eq("project_id", projectId)
-    .order("added_at", { ascending: true });
+  const { data, error } = await db.rpc("list_project_members", { p_project_id: projectId });
   if (error) throw new Error(error.message);
   return ((data ?? []) as MemberRow[]).map(mapMember);
 }
@@ -303,13 +358,16 @@ export async function removeProjectMember(memberId: string): Promise<void> {
 
 export async function listProjectTasks(projectId: string): Promise<ProjectTask[]> {
   const db = database();
-  const { data, error } = await db
-    .from("tasks")
-    .select(TASK_SELECT)
-    .eq("project_id", projectId)
-    .order("created_at", { ascending: true });
+  const [{ data, error }, directory] = await Promise.all([
+    db
+      .from("tasks")
+      .select(TASK_SELECT)
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: true }),
+    fetchPeopleDirectory(projectId),
+  ]);
   if (error) throw new Error(error.message);
-  return ((data ?? []) as TaskRow[]).map(mapTask);
+  return ((data ?? []) as TaskRow[]).map((row) => mapTask(row, directory));
 }
 
 export async function createProjectTask(input: CreateProjectTaskInput): Promise<void> {
@@ -361,9 +419,9 @@ export async function listProjectMessages(
     .order("created_at", { ascending: false })
     .limit(MESSAGE_PAGE_SIZE);
   if (before) query = query.lt("created_at", before);
-  const { data, error } = await query;
+  const [{ data, error }, directory] = await Promise.all([query, fetchPeopleDirectory(projectId)]);
   if (error) throw new Error(error.message);
-  return ((data ?? []) as MessageRow[]).map(mapMessage).reverse();
+  return ((data ?? []) as MessageRow[]).map((row) => mapMessage(row, directory)).reverse();
 }
 
 export async function getProjectMessage(messageId: string): Promise<ProjectMessage | null> {
@@ -374,7 +432,10 @@ export async function getProjectMessage(messageId: string): Promise<ProjectMessa
     .eq("id", messageId)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return data ? mapMessage(data as MessageRow) : null;
+  if (!data) return null;
+  const row = data as MessageRow;
+  const directory = await fetchPeopleDirectory(row.project_id);
+  return mapMessage(row, directory);
 }
 
 export async function postProjectMessage(
@@ -393,7 +454,8 @@ export async function postProjectMessage(
     .select(MESSAGE_SELECT)
     .single();
   if (error) throw new Error(error.message);
-  return mapMessage(data as MessageRow);
+  const directory = await fetchPeopleDirectory(projectId);
+  return mapMessage(data as MessageRow, directory);
 }
 
 export async function deleteProjectMessage(messageId: string): Promise<void> {

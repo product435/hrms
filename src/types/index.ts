@@ -1,4 +1,11 @@
-export type Role = "admin" | "general_manager" | "hr" | "dept_head" | "team_lead" | "employee";
+export type Role =
+  | "admin"
+  | "general_manager"
+  | "hr"
+  | "dept_head"
+  | "team_lead"
+  | "operational_manager"
+  | "employee";
 
 export interface SessionUser {
   id: string;

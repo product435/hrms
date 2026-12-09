@@ -14,7 +14,7 @@ export const kraNavItem: {
   label: "KRA & KPI",
   to: "/kra",
   icon: LineChart,
-  roles: ["admin", "hr", "dept_head", "team_lead", "employee"],
+  roles: ["admin", "hr", "dept_head", "team_lead", "operational_manager", "employee"],
 };
 
 /** Employee-facing label. Leads and HR keep "KRA & KPI". */

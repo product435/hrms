@@ -39,6 +39,7 @@ const ROLE_LABELS: Record<Role, string> = {
   hr: "HR",
   dept_head: "Department head",
   team_lead: "Team lead",
+  operational_manager: "Operational manager",
   employee: "Employee",
 };
 const selectClass = "h-10 w-full rounded-md border bg-background px-3 text-sm";

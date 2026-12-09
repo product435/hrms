@@ -6,15 +6,28 @@ export const ALL_ROLES: Role[] = [
   "hr",
   "dept_head",
   "team_lead",
+  "operational_manager",
   "employee",
 ];
 
-/** Former manager routes: super admin, general manager, HR, department head, and team lead. */
-export const STAFF_ROLES: Role[] = ["admin", "general_manager", "hr", "dept_head", "team_lead"];
+/** Former manager routes: super admin, general manager, HR, department head, team lead, and operational manager. */
+export const STAFF_ROLES: Role[] = [
+  "admin",
+  "general_manager",
+  "hr",
+  "dept_head",
+  "team_lead",
+  "operational_manager",
+];
 
 export const LEAD_ROLES: Role[] = ["dept_head", "team_lead"];
 
-/** Roles that read work reports and KPIs across the whole organisation. */
+/**
+ * Roles that read work reports and KPIs across the whole organisation via
+ * the separate /org-overview page. operational_manager deliberately
+ * excluded: "Org Overview" is not one of their 20 permitted modules --
+ * the main Dashboard (/) already gives them the org-wide view.
+ */
 export const ORG_OVERVIEW_ROLES: Role[] = ["admin", "general_manager", "hr"];
 
 export function normalizeRole(value: unknown): Role | null {
@@ -27,6 +40,7 @@ export function normalizeRole(value: unknown): Role | null {
     normalized === "hr" ||
     normalized === "dept_head" ||
     normalized === "team_lead" ||
+    normalized === "operational_manager" ||
     normalized === "employee"
   ) {
     return normalized;

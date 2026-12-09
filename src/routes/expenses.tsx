@@ -48,7 +48,7 @@ export const Route = createFileRoute("/expenses")({
 function ExpensesPage() {
   const { role, user } = useSession();
   const isSelfService = role === "employee";
-  const canManage = role === "admin" || role === "hr";
+  const canManage = role === "admin" || role === "hr" || role === "operational_manager";
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");

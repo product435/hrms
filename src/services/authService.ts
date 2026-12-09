@@ -448,19 +448,23 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   "/attendance": ATTENDANCE_ROUTE_ROLES,
   "/work": workNavItem.roles,
   "/projects": projectsNavItem.roles,
-  "/shifts": STAFF_ROLES,
+  // Not one of Operational Manager's 20 permitted modules.
+  "/shifts": ["admin", "general_manager", "hr", "dept_head", "team_lead"],
   "/leave": ALL_ROLES,
-  "/payroll": ["admin", "hr", "employee"],
+  "/payroll": ["admin", "hr", "employee", "operational_manager"],
   "/expenses": ALL_ROLES,
   "/goals": ALL_ROLES,
   "/performance": ALL_ROLES,
   "/kra": kraNavItem.roles,
   "/assets": ALL_ROLES,
-  "/documents": ALL_ROLES,
-  "/helpdesk": ALL_ROLES,
+  // Not one of Operational Manager's 20 permitted modules -- excluded
+  // explicitly rather than via ALL_ROLES, which every other role still
+  // gets unchanged.
+  "/documents": ["admin", "general_manager", "hr", "dept_head", "team_lead", "employee"],
+  "/helpdesk": ["admin", "general_manager", "hr", "dept_head", "team_lead", "employee"],
   "/reports": STAFF_ROLES,
   "/roles": ["admin"],
-  "/audit": ["admin", "hr"],
+  "/audit": ["admin", "hr", "operational_manager"],
   "/settings": STAFF_ROLES,
   "/complete-profile": onboardingRouteRoles["/complete-profile"] ?? ALL_ROLES,
   "/profile-status": onboardingRouteRoles["/profile-status"] ?? ALL_ROLES,

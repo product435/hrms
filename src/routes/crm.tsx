@@ -163,7 +163,7 @@ const STAGE_TONE: Record<DealStage, string> = {
 };
 
 function CrmPage() {
-  const { user, crm } = usePermissions();
+  const { user, crm, isOperationalManager } = usePermissions();
   const me = user.employeeId ?? "";
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("overview");
@@ -193,7 +193,7 @@ function CrmPage() {
   const owners = useQuery({
     queryKey: [...CRM_QUERY_KEY, "owners"],
     queryFn: crmService.owners,
-    enabled: crm.canManageAll,
+    enabled: crm.canManageAll || isOperationalManager,
   });
 
   /** Own records, or anyone's for a sales lead / Super Admin. Never for read-only viewers. */
@@ -303,6 +303,7 @@ function CrmPage() {
             onRetry={refresh}
             me={me}
             showTeam={crm.canManageAll || !crm.canWrite}
+            owners={ownerList}
             {...shared}
             onOpenTab={setTab}
           />
@@ -520,6 +521,7 @@ function OverviewTab({
   leads,
   deals,
   activities,
+  owners,
   onOpenTab,
 }: {
   loading: boolean;
@@ -532,6 +534,7 @@ function OverviewTab({
   accounts: CrmAccount[];
   contacts: CrmContact[];
   activities: CrmActivity[];
+  owners: CrmOwner[];
   onOpenTab: (tab: string) => void;
 }) {
   const today = indiaDateKey();
@@ -587,7 +590,12 @@ function OverviewTab({
     const lostInRange = ownerScopedDeals.filter(
       (deal) => deal.stage === "lost" && deal.closedAt && inRange(deal.closedAt),
     );
-    const plannedActivities = activities.filter((activity) => activity.status === "planned");
+    const plannedActivities = activities.filter(
+      (activity) =>
+        activity.status === "planned" &&
+        matchesFilterOwner(activity.ownerId) &&
+        inRange(activity.dueAt),
+    );
     const overdue = plannedActivities.filter(
       (activity) => activity.dueAt && indiaDateKey(activity.dueAt) < today,
     );
@@ -621,12 +629,6 @@ function OverviewTab({
       demosCompleted,
     };
   }, [activities, deals, filteredDeals, filteredLeads, inRange, matchesFilterOwner, today]);
-
-  const owners = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const row of [...leads, ...deals]) seen.set(row.ownerId, row.ownerName);
-    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [leads, deals]);
 
   const employeeStats = useMemo(() => {
     const byOwner = new Map<
@@ -728,9 +730,9 @@ function OverviewTab({
             onChange={(e) => setOwnerFilter(e.target.value)}
           >
             <option value={ALL}>All salespeople</option>
-            {owners.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
+            {owners.map((owner) => (
+              <option key={owner.id} value={owner.id}>
+                {owner.name}
               </option>
             ))}
           </select>
