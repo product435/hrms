@@ -143,7 +143,14 @@ function LeavePage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(initialStatus ?? "all");
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ type: "", from: "", to: "", reason: "" });
+  const [form, setForm] = useState<{
+    type: string;
+    from: string;
+    to: string;
+    reason: string;
+    durationType: "full" | "half";
+    half: "first" | "second" | "";
+  }>({ type: "", from: "", to: "", reason: "", durationType: "full", half: "" });
   const [rejectTarget, setRejectTarget] = useState<LeaveRequest | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [cancelTarget, setCancelTarget] = useState<LeaveRequest | null>(null);
@@ -180,11 +187,12 @@ function LeavePage() {
   // submission, per the requirement that exceeding the balance must never
   // block the request.
   const requestedDays = useMemo(() => {
+    if (form.durationType === "half") return form.from ? 0.5 : 0;
     if (!form.from || !form.to) return 0;
     const span =
       Math.round((new Date(form.to).getTime() - new Date(form.from).getTime()) / 86400000) + 1;
     return span > 0 ? span : 0;
-  }, [form.from, form.to]);
+  }, [form.from, form.to, form.durationType]);
   const selectedTypeRemaining = useMemo(() => {
     const entry = (balance.data ?? []).find((b) => b.name === form.type);
     return entry?.remaining ?? null;
@@ -199,10 +207,11 @@ function LeavePage() {
   // Informational only -- the monthly cap no longer blocks submission.
   // Live, server-computed (not derived from balance.data), since it
   // depends on OTHER requests this month, not this leave type's balance.
+  const effectiveTo = form.durationType === "half" ? form.from : form.to;
   const monthlyCapPreview = useQuery({
-    queryKey: ["leave-monthly-cap-preview", form.from, form.to, requestedDays],
-    queryFn: () => leaveService.monthlyCapPreview(form.from, form.to, requestedDays),
-    enabled: open && requestedDays > 0,
+    queryKey: ["leave-monthly-cap-preview", form.from, effectiveTo, requestedDays],
+    queryFn: () => leaveService.monthlyCapPreview(form.from, effectiveTo, requestedDays),
+    enabled: open && requestedDays > 0 && Boolean(form.from) && Boolean(effectiveTo),
   });
   const monthlyCapExceeded = (monthlyCapPreview.data ?? []).find((m) => m.exceeds) ?? null;
 
@@ -217,11 +226,26 @@ function LeavePage() {
   });
 
   const apply = useMutation({
-    mutationFn: () => leaveService.apply(form),
+    mutationFn: () =>
+      leaveService.apply({
+        type: form.type,
+        from: form.from,
+        to: form.durationType === "half" ? form.from : form.to,
+        reason: form.reason,
+        durationType: form.durationType,
+        half: form.durationType === "half" ? form.half || null : null,
+      }),
     onSuccess: () => {
       toast.success("Leave request submitted", { description: "Your approver has been notified." });
       setOpen(false);
-      setForm({ type: leaveTypes.data?.[0]?.name ?? "", from: "", to: "", reason: "" });
+      setForm({
+        type: leaveTypes.data?.[0]?.name ?? "",
+        from: "",
+        to: "",
+        reason: "",
+        durationType: "full",
+        half: "",
+      });
       queryClient.invalidateQueries({ queryKey: ["leave"] });
       queryClient.invalidateQueries({ queryKey: ["leave-balance"] });
       queryClient.invalidateQueries({ queryKey: ["leave-ledger"] });
@@ -291,13 +315,26 @@ function LeavePage() {
               ),
             },
           ]),
-      { key: "type", header: "Type", cell: (row) => <span className="text-sm">{row.type}</span> },
+      {
+        key: "type",
+        header: "Type",
+        cell: (row) => (
+          <span className="text-sm">
+            {row.type}
+            {row.durationType === "half" ? (
+              <span className="ml-1.5 text-xs text-muted-foreground">
+                (Half day{row.half ? ` · ${row.half === "first" ? "First" : "Second"} half` : ""})
+              </span>
+            ) : null}
+          </span>
+        ),
+      },
       {
         key: "dates",
         header: "Dates",
         cell: (row) => (
           <span className="text-sm">
-            {dayMonth(row.from)} – {dayMonth(row.to)}
+            {row.durationType === "half" ? dayMonth(row.from) : `${dayMonth(row.from)} – ${dayMonth(row.to)}`}
           </span>
         ),
       },
@@ -496,28 +533,86 @@ function LeavePage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="grid gap-2">
-                    <Label htmlFor="leave-from">From</Label>
-                    <Input
-                      id="leave-from"
-                      type="date"
-                      value={form.from}
-                      onChange={(event) =>
-                        setForm((prev) => ({ ...prev, from: event.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="leave-to">To</Label>
-                    <Input
-                      id="leave-to"
-                      type="date"
-                      value={form.to}
-                      onChange={(event) => setForm((prev) => ({ ...prev, to: event.target.value }))}
-                    />
-                  </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="leave-duration">Duration</Label>
+                  <Select
+                    value={form.durationType}
+                    onValueChange={(value) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        durationType: value as "full" | "half",
+                        // Reset hidden values when Duration changes.
+                        to: value === "half" ? "" : prev.to,
+                        half: value === "full" ? "" : prev.half,
+                      }))
+                    }
+                  >
+                    <SelectTrigger id="leave-duration">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="full">Full day</SelectItem>
+                      <SelectItem value="half">Half day</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
+                {form.durationType === "half" ? (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label htmlFor="leave-date">Date</Label>
+                      <Input
+                        id="leave-date"
+                        type="date"
+                        value={form.from}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, from: event.target.value, to: "" }))
+                        }
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="leave-half">Half</Label>
+                      <Select
+                        value={form.half}
+                        onValueChange={(value) =>
+                          setForm((prev) => ({ ...prev, half: value as "first" | "second" }))
+                        }
+                      >
+                        <SelectTrigger id="leave-half">
+                          <SelectValue placeholder="Select half" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="first">First half</SelectItem>
+                          <SelectItem value="second">Second half</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label htmlFor="leave-from">From</Label>
+                      <Input
+                        id="leave-from"
+                        type="date"
+                        value={form.from}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, from: event.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="leave-to">To</Label>
+                      <Input
+                        id="leave-to"
+                        type="date"
+                        value={form.to}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, to: event.target.value }))
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
                 {submitPreview && submitPreview.extra > 0 ? (
                   <p
                     role="status"
@@ -558,7 +653,12 @@ function LeavePage() {
                 </Button>
                 <Button
                   onClick={() => apply.mutate()}
-                  disabled={apply.isPending || !form.from || !form.to || !form.reason}
+                  disabled={
+                    apply.isPending ||
+                    !form.from ||
+                    !form.reason ||
+                    (form.durationType === "half" ? !form.half : !form.to)
+                  }
                 >
                   Submit request
                 </Button>
@@ -631,7 +731,14 @@ function LeavePage() {
                 className="flex items-center justify-between gap-3 px-5 py-3 text-sm"
               >
                 <div>
-                  <p className="font-medium">{entry.typeName}</p>
+                  <p className="font-medium">
+                    {entry.typeName}
+                    {entry.durationType === "half" ? (
+                      <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                        (Half day{entry.half ? ` · ${entry.half === "first" ? "First" : "Second"} half` : ""})
+                      </span>
+                    ) : null}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {entry.reason} · {shortDate(entry.createdAt)}
                   </p>

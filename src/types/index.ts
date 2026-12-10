@@ -127,6 +127,8 @@ export interface LeaveRequest {
   from: string;
   to: string;
   days: number;
+  durationType: "full" | "half";
+  half: "first" | "second" | null;
   /** Portion of `days` that exceeded the remaining balance at submission
    * time and was never deducted from the ledger. 0 for an ordinary
    * request. Always <= days. */

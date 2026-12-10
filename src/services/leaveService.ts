@@ -26,6 +26,8 @@ function mapLeave(row: any): LeaveRequest {
     from: row.start_date,
     to: row.end_date,
     days: Number(row.total_days ?? 0),
+    durationType: row.duration_type === "half" ? "half" : "full",
+    half: row.half === "first" || row.half === "second" ? row.half : null,
     excessDays: Number(row.excess_days ?? 0),
     reason: row.reason,
     status: row.status,
@@ -248,26 +250,42 @@ export const leaveService = {
       transactionType: string;
       reason: string;
       createdAt: string;
+      durationType: "full" | "half";
+      half: "first" | "second" | null;
     }[]
   > {
     if (!isSupabaseConfigured || !supabase) return fromFixture([]);
     const resolved = await requireEmployeeId(employeeId);
-    const { data, error } = await supabase
+    const { data, error } = await (supabase as any)
       .from("leave_ledger")
-      .select("id,change_days,transaction_type,reason,created_at,leave_types(name)")
+      .select(
+        "id,change_days,transaction_type,reason,created_at,leave_types(name),leave_requests!leave_request_id(duration_type,half)",
+      )
       .eq("employee_id", resolved)
       .order("created_at", { ascending: false });
     if (error) throw error;
-    return (data ?? []).map((r) => ({
+    return (data ?? []).map((r: any) => ({
       id: r.id,
       typeName: r.leave_types?.name ?? "Leave",
       changeDays: Number(r.change_days ?? 0),
       transactionType: r.transaction_type ?? "",
       reason: r.reason ?? "",
       createdAt: r.created_at ?? "",
+      durationType: r.leave_requests?.duration_type === "half" ? "half" : "full",
+      half:
+        r.leave_requests?.half === "first" || r.leave_requests?.half === "second"
+          ? r.leave_requests.half
+          : null,
     }));
   },
-  async apply(payload: { type: string; from: string; to: string; reason: string }) {
+  async apply(payload: {
+    type: string;
+    from: string;
+    to: string;
+    reason: string;
+    durationType?: "full" | "half";
+    half?: "first" | "second" | null;
+  }) {
     if (!isSupabaseConfigured || !supabase)
       return fromFixture({ ...payload, status: "pending" as const });
     const employeeId = await requireEmployeeId();
@@ -277,17 +295,27 @@ export const leaveService = {
       .ilike("name", `%${payload.type}%`)
       .maybeSingle();
     if (leaveTypeError) throw new Error(leaveTypeError.message || "Could not submit the request.");
-    const totalDays =
-      Math.round((new Date(payload.to).getTime() - new Date(payload.from).getTime()) / 86400000) +
-      1;
-    const { data, error } = await supabase
+    const isHalf = payload.durationType === "half";
+    // total_days is NEVER trusted from the client -- the
+    // enforce_leave_request_integrity trigger always recomputes it
+    // server-side from duration_type/half/dates and overwrites whatever
+    // is sent here. The value below is only a non-zero placeholder so it
+    // passes the insert's own column constraints before the trigger runs.
+    const endDate = isHalf ? payload.from : payload.to;
+    const placeholderDays = isHalf
+      ? 0.5
+      : Math.round((new Date(payload.to).getTime() - new Date(payload.from).getTime()) / 86400000) +
+        1;
+    const { data, error } = await (supabase as any)
       .from("leave_requests")
       .insert({
         employee_id: employeeId,
         leave_type_id: leaveType?.id ?? null,
         start_date: payload.from,
-        end_date: payload.to,
-        total_days: totalDays,
+        end_date: endDate,
+        total_days: placeholderDays,
+        duration_type: isHalf ? "half" : "full",
+        half: isHalf ? payload.half ?? null : null,
         reason: payload.reason,
         status: "pending",
       })
@@ -295,7 +323,7 @@ export const leaveService = {
       .single();
     if (error) throw new Error(error.message || "Could not submit the request.");
     void logAudit("leave_request_create", "leave_requests", data.id, null, {
-      total_days: totalDays,
+      total_days: data.total_days,
       status: "pending",
     });
     return mapLeave(data);
