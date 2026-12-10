@@ -13,11 +13,15 @@
  * from the signed-in employee's own session -- the same shape as
  * whatsapp-provider.ts's relationship to the whatsapp-send Edge Function.
  *
- * `exotel-call-token` is not yet able to mint a real token (Exotel account
- * credentials are not configured, and the exact token-minting API call is
- * unconfirmed without Exotel account-manager access -- see that function's
- * header comment). Until it is, every method here surfaces that function's
- * real error, never a fabricated success.
+ * `exotel-call-token` mints a real Exotel "app" token via Exotel's
+ * documented WebRTC SDK flow (https://developer.exotel.com/docs/ip-pstn-
+ * webrtc/) once its Edge Function secrets are set -- see that function's
+ * header comment for the exact secrets and the one-time Exotel-side setup
+ * (customer token -> register app -> AppID/AppSecret) this codebase cannot
+ * perform on its own. Until an ExoPhone number is purchased and configured
+ * as EXOTEL_VIRTUAL_NUMBER, the function fails closed with a clear error.
+ * Every method here surfaces that function's real error, never a
+ * fabricated success.
  */
 
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
@@ -36,12 +40,13 @@ export function getBrowserCallingConfigStatus() {
   return {
     configured: isBrowserCallingConfigured,
     missing: [
-      "Exotel account credentials as exotel-call-token Edge Function secrets " +
-        "(EXOTEL_API_KEY, EXOTEL_API_TOKEN, EXOTEL_ACCOUNT_SID, EXOTEL_APP_ID, " +
-        "EXOTEL_CUSTOMER_SECRET)",
-      "Confirmation from Exotel account activation of the exact Create Authentication Token " +
-        "API request shape (undocumented publicly; requires an Exotel account manager)",
-      "A shared company Caller ID / ExoPhone configured on the Exotel account",
+      "A one-time Exotel 'Register App' call (customer token -> POST /v2/integrations/app) " +
+        "to obtain the WebRTC AppID/AppSecret -- NOT the App Bazaar id 115723, a separate id",
+      "exotel-call-token Edge Function secrets: EXOTEL_APP_ID, EXOTEL_APP_SECRET, " +
+        "EXOTEL_ACCOUNT_SID, EXOTEL_VIRTUAL_NUMBER (EXOTEL_CUSTOMER_ID/EXOTEL_CUSTOMER_SECRET " +
+        "only needed for the one-time app registration above, not per call)",
+      "An ExoPhone (virtual number) purchased on the Exotel account, set as " +
+        "EXOTEL_VIRTUAL_NUMBER -- required by Exotel's own user-mapping API; none purchased yet",
     ],
   } as const;
 }

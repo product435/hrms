@@ -295,6 +295,7 @@ export interface DocumentItem {
   expiresOn: string | null;
   verified?: boolean;
   filePath?: string;
+  employeeId?: string;
 }
 
 export interface ExpenseClaim {
@@ -317,6 +318,7 @@ export interface HelpdeskTicket {
   createdOn: string;
   assignee: string;
   assignedTo?: string | null;
+  employeeId?: string;
 }
 
 export type AnnouncementTargetScope = "organization" | "department" | "role";

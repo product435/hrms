@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { SectionCard } from "@/components/common/SectionCard";
 import { TabsContent } from "@/components/ui/tabs";
 import { shortDate } from "@/lib/format";
+import { isProfileIncomplete } from "@/lib/onboarding-schema";
+import { onboardingService } from "@/services/onboardingService";
 import type { Employee } from "@/types";
 import { Field } from "./Field";
 
@@ -27,7 +30,12 @@ export function PersonalTab({
   // profile in the employee portal -- an admin viewing someone else's
   // profile should just see the fields as they are, "—" and all, never a
   // prompt to go finish something that isn't theirs to finish.
-  const profileIncomplete = isOwnProfile && employee.dateOfBirth.trim() === "";
+  const draft = useQuery({
+    queryKey: ["onboarding-draft"],
+    queryFn: () => onboardingService.draft(),
+    enabled: isOwnProfile,
+  });
+  const profileIncomplete = isOwnProfile && Boolean(draft.data) && isProfileIncomplete(draft.data!);
 
   return (
     <TabsContent value="personal" className="mt-4 space-y-4">
@@ -35,7 +43,7 @@ export function PersonalTab({
         {profileIncomplete ? (
           <p className="text-sm text-muted-foreground sm:col-span-2">
             Profile incomplete.{" "}
-            <Link to="/complete-profile" className="font-medium text-foreground underline">
+            <Link to="/profile-status" className="font-medium text-foreground underline">
               Finish your profile
             </Link>
           </p>

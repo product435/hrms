@@ -69,6 +69,7 @@ const mapDocument = (r: any): DocumentItem => ({
   // private, so View/Open exchanges this for a short-lived signed URL
   // on demand rather than storing/exposing a public link.
   ...(r.file_url ? { filePath: r.file_url as string } : {}),
+  ...(r.employee_id ? { employeeId: r.employee_id as string } : {}),
 });
 const mapExpense = (r: any): ExpenseClaim => ({
   id: r.id,
@@ -89,6 +90,7 @@ const mapTicket = (r: any): HelpdeskTicket => ({
   createdOn: r.created_at,
   assignee: r.assignee?.full_name ?? "Unassigned",
   assignedTo: r.assigned_to ?? null,
+  ...(r.employee_id ? { employeeId: r.employee_id as string } : {}),
 });
 const ANNOUNCEMENT_ROLE_LABELS: Record<Role, string> = {
   admin: "Admin",
@@ -281,6 +283,35 @@ export const workplaceService = {
       throw error;
     }
   },
+  // Row delete is RLS-gated by documents_self_delete (own document only)
+  // or documents_admin_hr_all (admin/hr, any document in their
+  // organisation) -- same "no row -> not allowed" shape as deleteTicket/
+  // deleteAnnouncement. The stored file is removed the same way a failed
+  // upload already cleans up its own object (storage.remove), using the
+  // row's own file_url path rather than reconstructing one -- storage
+  // RLS (employee_documents_delete / employee_documents_admin_hr_delete)
+  // independently re-checks that this caller may delete that object, so
+  // removal silently no-ops rather than erroring if a path is somehow
+  // stale (e.g. file_url was null, so there was nothing to store).
+  async deleteDocument(id: string) {
+    if (!isSupabaseConfigured || !supabase) throw new Error("Supabase is not configured.");
+    const { data, error } = await supabase
+      .from("documents")
+      .delete()
+      .eq("id", id)
+      .select("id, file_url")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("You cannot delete this document.");
+    const filePath = (data as { file_url?: string | null }).file_url;
+    if (filePath) {
+      const removal = await supabase.storage.from("documents").remove([filePath]);
+      if (removal.error) {
+        console.error("Could not remove the stored file for a deleted document:", removal.error);
+      }
+    }
+    void logAudit("document_delete", "documents", id);
+  },
   async expenses(options: QueryOptions = {}): Promise<ExpenseClaim[]> {
     if (!isSupabaseConfigured || !supabase)
       return fromFixture(
@@ -401,6 +432,23 @@ export const workplaceService = {
       .eq("id", id);
     if (error) throw error;
     void logAudit("helpdesk_ticket_status_update", "helpdesk_tickets", id, null, { status });
+  },
+  // Row delete is RLS-gated by helpdesk_tickets_self_delete (own ticket
+  // only) or helpdesk_tickets_admin_hr_all (admin/hr, any ticket in their
+  // organisation) -- same shape as deleteAnnouncement below: a delete that
+  // matches no row (not owned, or already gone) returns no data rather
+  // than an error, so that case is turned into a clear message here.
+  async deleteTicket(id: string) {
+    if (!isSupabaseConfigured || !supabase) throw new Error("Supabase is not configured.");
+    const { data, error } = await supabase
+      .from("helpdesk_tickets")
+      .delete()
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("You cannot delete this request.");
+    void logAudit("helpdesk_ticket_delete", "helpdesk_tickets", id);
   },
   async updateTicketAssignee(id: string, assignedTo: string | null) {
     if (!isSupabaseConfigured || !supabase) throw new Error("Supabase is not configured.");

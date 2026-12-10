@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LifeBuoy, Plus } from "lucide-react";
+import { LifeBuoy, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { IconAction } from "@/components/common/IconAction";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageHeader } from "@/components/common/PageHeader";
 import { StatCard } from "@/components/common/StatCard";
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -30,7 +32,7 @@ import {
 } from "@/components/ui/select";
 import { requireAuthForPath } from "@/lib/auth-guard";
 import { shortDate } from "@/lib/format";
-import { useSession } from "@/hooks/useSession";
+import { usePermissions } from "@/hooks/usePermissions";
 import { workplaceService } from "@/services/workplaceService";
 import type { HelpdeskTicket } from "@/types";
 
@@ -55,7 +57,7 @@ export const Route = createFileRoute("/helpdesk")({
 });
 
 function HelpdeskPage() {
-  const { role } = useSession();
+  const { role, user } = usePermissions();
   const canManage = role === "admin" || role === "hr";
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -115,6 +117,20 @@ function HelpdeskPage() {
     },
     onError: (e) =>
       toast.error("Could not submit request", {
+        description: e instanceof Error ? e.message : "Try again.",
+      }),
+  });
+
+  const [deleteTarget, setDeleteTarget] = useState<HelpdeskTicket | null>(null);
+  const deleteTicket = useMutation({
+    mutationFn: (id: string) => workplaceService.deleteTicket(id),
+    onSuccess: () => {
+      toast.success("Request deleted");
+      setDeleteTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ["helpdesk"] });
+    },
+    onError: (e) =>
+      toast.error("Could not delete the request", {
         description: e instanceof Error ? e.message : "Try again.",
       }),
   });
@@ -208,8 +224,31 @@ function HelpdeskPage() {
             <StatusBadge status={row.status} />
           ),
       },
+      {
+        key: "actions",
+        header: "Actions",
+        align: "right",
+        className: "pr-5",
+        cell: (row) => {
+          const isOwnRequest = row.employeeId === (user.employeeId ?? user.id);
+          if (!isOwnRequest && !canManage) return null;
+          return (
+            <div className="flex justify-end">
+              <IconAction
+                label="Delete"
+                variant="ghost"
+                className="text-destructive hover:text-destructive"
+                disabled={deleteTicket.isPending}
+                onClick={() => setDeleteTarget(row)}
+              >
+                <Trash2 />
+              </IconAction>
+            </div>
+          );
+        },
+      },
     ],
-    [canManage, staff.data, updateAssignee, updateStatus],
+    [canManage, staff.data, updateAssignee, updateStatus, user, deleteTicket.isPending],
   );
 
   return (
@@ -325,6 +364,40 @@ function HelpdeskPage() {
             </Button>
             <Button onClick={() => create.mutate()} disabled={create.isPending}>
               {create.isPending ? "Submitting…" : "Submit request"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => {
+          if (!next && !deleteTicket.isPending) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this request?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget
+                ? `"${deleteTarget.subject}" will be permanently removed. This cannot be undone.`
+                : "This permanently removes the record."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteTicket.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteTarget && deleteTicket.mutate(deleteTarget.id)}
+              disabled={deleteTicket.isPending}
+            >
+              {deleteTicket.isPending ? "Deleting…" : "Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>

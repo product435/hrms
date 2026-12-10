@@ -10,9 +10,12 @@ import { IconAction } from "@/components/common/IconAction";
 import { InfoHint } from "@/components/common/InfoHint";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { DataTable, type Column } from "@/components/common/DataTable";
+import { FilterBar } from "@/components/common/FilterBar";
 import { PageHeader } from "@/components/common/PageHeader";
 import { SectionCard } from "@/components/common/SectionCard";
+import { StatCard } from "@/components/common/StatCard";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { EmptyState, ErrorState } from "@/components/common/States";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -1360,6 +1363,154 @@ function toPayload(values: ReportFormValues) {
   };
 }
 
+const REPORT_FILTER_OPTIONS: { value: string; label: string }[] = [
+  { value: "all", label: "All reports" },
+  { value: "draft", label: "Draft" },
+  { value: "submitted", label: "Submitted" },
+  { value: "late", label: "Late" },
+  { value: "missed", label: "Missed" },
+];
+
+const REVIEW_FILTER_OPTIONS: { value: string; label: string }[] = [
+  { value: "all", label: "All reviews" },
+  { value: "pending", label: "Pending" },
+  { value: "approved", label: "Approved" },
+  { value: "needs-revision", label: "Needs revision" },
+  { value: "escalated", label: "Escalated" },
+];
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+type ReportDateMode = "date" | "month" | "year";
+
+/**
+ * One filter that switches between a single day, a month, or a year --
+ * next to the existing report/review Selects, same Select/Popover/Calendar
+ * primitives already used elsewhere on this page.
+ */
+function ReportDateFilter({
+  years,
+  mode,
+  onModeChange,
+  value,
+  onValueChange,
+}: {
+  years: number[];
+  mode: ReportDateMode;
+  onModeChange: (mode: ReportDateMode) => void;
+  value: string;
+  onValueChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [year, month] = value.split("-").map(Number);
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Select value={mode} onValueChange={(next) => onModeChange(next as ReportDateMode)}>
+        <SelectTrigger className="h-10 w-full sm:w-[110px]" aria-label="Date filter type">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="date">Date</SelectItem>
+          <SelectItem value="month">Month</SelectItem>
+          <SelectItem value="year">Year</SelectItem>
+        </SelectContent>
+      </Select>
+      {mode === "date" ? (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 w-full justify-start gap-2 font-normal sm:w-[170px]"
+            >
+              <CalendarIcon className="size-4" />
+              {value ? shortDate(value) : "Pick a date"}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto rounded-xl p-0" align="start">
+            <Calendar
+              mode="single"
+              captionLayout="dropdown"
+              endMonth={new Date(2030, 11)}
+              selected={value ? new Date(`${value}T00:00:00`) : undefined}
+              defaultMonth={value ? new Date(`${value}T00:00:00`) : new Date()}
+              onSelect={(date) => {
+                if (!date) return;
+                onValueChange(indiaDateKey(date));
+                setOpen(false);
+              }}
+            />
+          </PopoverContent>
+        </Popover>
+      ) : mode === "month" ? (
+        <>
+          <Select
+            value={Number.isFinite(month) ? String(month) : ""}
+            onValueChange={(next) =>
+              onValueChange(`${Number.isFinite(year) ? year : new Date().getFullYear()}-${next.padStart(2, "0")}`)
+            }
+          >
+            <SelectTrigger className="h-10 w-full sm:w-[140px]" aria-label="Month">
+              <SelectValue placeholder="Month" />
+            </SelectTrigger>
+            <SelectContent>
+              {MONTH_NAMES.map((name, index) => (
+                <SelectItem key={name} value={String(index + 1)}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={Number.isFinite(year) ? String(year) : ""}
+            onValueChange={(next) =>
+              onValueChange(`${next}-${Number.isFinite(month) ? String(month).padStart(2, "0") : "01"}`)
+            }
+          >
+            <SelectTrigger className="h-10 w-full sm:w-[110px]" aria-label="Year">
+              <SelectValue placeholder="Year" />
+            </SelectTrigger>
+            <SelectContent>
+              {years.map((y) => (
+                <SelectItem key={y} value={String(y)}>
+                  {y}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </>
+      ) : (
+        <Select value={value} onValueChange={onValueChange}>
+          <SelectTrigger className="h-10 w-full sm:w-[110px]" aria-label="Year">
+            <SelectValue placeholder="Year" />
+          </SelectTrigger>
+          <SelectContent>
+            {years.map((y) => (
+              <SelectItem key={y} value={String(y)}>
+                {y}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </div>
+  );
+}
+
 function TeamPanel() {
   const { user, isLead, isHr, isSuperAdmin, isDeptHead, isGeneralManager, isOperationalManager } =
     usePermissions();
@@ -1389,108 +1540,250 @@ function TeamPanel() {
     enabled: isLead,
   });
   const [reviewing, setReviewing] = useState<DailyWorkReport | null>(null);
+  const [search, setSearch] = useState("");
+  const [reportFilter, setReportFilter] = useState("all");
+  const [reviewFilter, setReviewFilter] = useState("all");
+  const [dateMode, setDateMode] = useState<ReportDateMode>("date");
+  const [dateValue, setDateValue] = useState("");
+  const [dateValueTouched, setDateValueTouched] = useState(false);
   const teamRows = (reports.data ?? []).filter((report) => report.employeeId !== me);
 
-  const columns = useMemo<Column<DailyWorkReport>[]>(
-    () => [
-      {
-        key: "employee",
-        header: "Employee",
-        cell: (row) => (
-          <div>
-            <p className="text-sm font-semibold">{row.employeeName || "Employee"}</p>
-            <p className="text-xs text-muted-foreground">
-              {shortDate(row.reportDate)} · {row.totalHours}h
-            </p>
-          </div>
-        ),
-      },
-      {
-        key: "status",
-        header: (
-          <span className="inline-flex items-center gap-1">
-            Report
-            <ReportStatusHint />
-          </span>
-        ),
-        cell: (row) => <StatusBadge status={row.status} />,
-      },
-      {
-        key: "review",
-        header: (
-          <span className="inline-flex items-center gap-1">
-            Review
-            <ReviewStatusHint />
-          </span>
-        ),
-        cell: (row) => (
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={row.reviewStatus} />
-            {row.escalated ? <StatusBadge status="escalated" tone="warning" /> : null}
-          </div>
-        ),
-      },
-      {
-        key: "action",
-        header: "",
-        cell: (row) =>
-          !canReview ? (
-            <IconAction
-              label="View"
-              variant="outline"
-              onClick={(event) => {
-                event.stopPropagation();
-                setReviewing(row);
-              }}
-            >
-              <Eye />
-            </IconAction>
-          ) : row.status === "submitted" || row.status === "late" ? (
-            <IconAction
-              label={row.reviewStatus === "approved" ? "Reopen" : "Review"}
-              variant="outline"
-              onClick={(event) => {
-                event.stopPropagation();
-                setReviewing(row);
-              }}
-            >
-              {row.reviewStatus === "approved" ? <RotateCcw /> : <Eye />}
-            </IconAction>
-          ) : row.status === "missed" && (isHr || isSuperAdmin) ? (
-            <IconAction
-              label="Waive"
-              variant="outline"
-              onClick={(event) => {
-                event.stopPropagation();
-                setReviewing(row);
-              }}
-            >
-              <Check />
-            </IconAction>
-          ) : null,
-      },
-    ],
-    [canReview, isHr, isSuperAdmin],
+  const latestReportDate = useMemo(
+    () => teamRows.reduce((latest, row) => (row.reportDate > latest ? row.reportDate : latest), ""),
+    [teamRows],
   );
+
+  // Defaults to the latest date that has reports, once the reports load, so
+  // the page stays short -- but only before the user has touched this filter,
+  // so picking Month/Year or clearing it is never overwritten by a refetch.
+  useEffect(() => {
+    if (dateValueTouched || !latestReportDate) return;
+    setDateValue(latestReportDate);
+  }, [dateValueTouched, latestReportDate]);
+
+  const availableYears = useMemo(() => {
+    const years = new Set(teamRows.map((row) => Number(row.reportDate.slice(0, 4))));
+    years.add(new Date().getFullYear());
+    for (let year = new Date().getFullYear(); year <= 2030; year++) years.add(year);
+    return Array.from(years).sort((a, b) => b - a);
+  }, [teamRows]);
+
+  const filteredRows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return teamRows.filter((row) => {
+      if (term && !(row.employeeName || "").toLowerCase().includes(term)) return false;
+      if (reportFilter !== "all" && row.status !== reportFilter) return false;
+      if (reviewFilter === "escalated") {
+        if (!row.escalated) return false;
+      } else if (reviewFilter !== "all" && row.reviewStatus !== reviewFilter) {
+        return false;
+      }
+      if (dateValue) {
+        if (dateMode === "date" && row.reportDate !== dateValue) return false;
+        if (dateMode === "month" && row.reportDate.slice(0, 7) !== dateValue.slice(0, 7)) return false;
+        if (dateMode === "year" && row.reportDate.slice(0, 4) !== dateValue) return false;
+      }
+      return true;
+    });
+  }, [teamRows, search, reportFilter, reviewFilter, dateMode, dateValue]);
+
+  const summaryCounts = useMemo(
+    () => ({
+      submitted: filteredRows.filter((row) => row.status === "submitted" || row.status === "late")
+        .length,
+      missed: filteredRows.filter((row) => row.status === "missed").length,
+      pendingReview: filteredRows.filter((row) => row.reviewStatus === "pending").length,
+      escalated: filteredRows.filter((row) => row.escalated).length,
+    }),
+    [filteredRows],
+  );
+
+  const groupedByDate = useMemo(() => {
+    const groups = new Map<string, DailyWorkReport[]>();
+    for (const row of filteredRows) {
+      const list = groups.get(row.reportDate) ?? [];
+      list.push(row);
+      groups.set(row.reportDate, list);
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0));
+  }, [filteredRows]);
+
+  function changeDateMode(nextMode: ReportDateMode) {
+    setDateValueTouched(true);
+    setDateMode(nextMode);
+    const base = dateValue || latestReportDate || indiaDateKey();
+    const yearPart = base.slice(0, 4);
+    const monthPart = base.length >= 7 ? base.slice(5, 7) : "01";
+    const dayPart = base.length >= 10 ? base.slice(8, 10) : "01";
+    if (nextMode === "date") setDateValue(`${yearPart}-${monthPart}-${dayPart}`);
+    else if (nextMode === "month") setDateValue(`${yearPart}-${monthPart}`);
+    else setDateValue(yearPart);
+  }
+
+  function changeDateValue(next: string) {
+    setDateValueTouched(true);
+    setDateValue(next);
+  }
+
+  function actionFor(row: DailyWorkReport) {
+    if (!canReview) {
+      return (
+        <IconAction
+          label="View"
+          variant="outline"
+          onClick={(event) => {
+            event.stopPropagation();
+            setReviewing(row);
+          }}
+        >
+          <Eye />
+        </IconAction>
+      );
+    }
+    if (row.status === "submitted" || row.status === "late") {
+      return (
+        <IconAction
+          label={row.reviewStatus === "approved" ? "Reopen" : "Review"}
+          variant="outline"
+          onClick={(event) => {
+            event.stopPropagation();
+            setReviewing(row);
+          }}
+        >
+          {row.reviewStatus === "approved" ? <RotateCcw /> : <Eye />}
+        </IconAction>
+      );
+    }
+    if (row.status === "missed" && (isHr || isSuperAdmin)) {
+      return (
+        <IconAction
+          label="Waive"
+          variant="outline"
+          onClick={(event) => {
+            event.stopPropagation();
+            setReviewing(row);
+          }}
+        >
+          <Check />
+        </IconAction>
+      );
+    }
+    return null;
+  }
 
   return (
     <div className="space-y-4">
       {canSeeTeam ? (
-        <DataTable
-          columns={columns}
-          data={teamRows}
-          rowKey={(row) => row.id}
-          isLoading={reports.isLoading}
-          isError={reports.isError}
-          onRetry={() => void reports.refetch()}
-          onRowClick={(row) => setReviewing(row)}
-          emptyTitle="No team reports"
-          emptyDescription={
-            isGeneralManager
-              ? "Reports from everyone in the organisation appear here after they submit."
-              : "Reports from people in your scope appear here after they submit."
-          }
-        />
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard label="Submitted" value={String(summaryCounts.submitted)} icon={Check} />
+            <StatCard
+              label="Missed"
+              value={String(summaryCounts.missed)}
+              icon={Eye}
+              tone="destructive"
+            />
+            <StatCard
+              label="Pending review"
+              value={String(summaryCounts.pendingReview)}
+              icon={Eye}
+              tone="warning"
+            />
+            <StatCard
+              label="Escalated"
+              value={String(summaryCounts.escalated)}
+              icon={Eye}
+              tone="warning"
+            />
+          </div>
+          <FilterBar
+            search={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search by employee name…"
+            filters={[
+              {
+                id: "report-filter",
+                label: "All reports",
+                value: reportFilter,
+                options: REPORT_FILTER_OPTIONS,
+                onChange: setReportFilter,
+              },
+              {
+                id: "review-filter",
+                label: "All reviews",
+                value: reviewFilter,
+                options: REVIEW_FILTER_OPTIONS,
+                onChange: setReviewFilter,
+              },
+            ]}
+            actions={
+              <ReportDateFilter
+                years={availableYears}
+                mode={dateMode}
+                onModeChange={changeDateMode}
+                value={dateValue}
+                onValueChange={changeDateValue}
+              />
+            }
+          />
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              Report
+              <ReportStatusHint />
+            </span>
+            <span className="inline-flex items-center gap-1">
+              Review
+              <ReviewStatusHint />
+            </span>
+          </div>
+          {reports.isLoading ? (
+            <SectionCard title="Team reports">
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            </SectionCard>
+          ) : reports.isError ? (
+            <ErrorState onRetry={() => void reports.refetch()} />
+          ) : groupedByDate.length === 0 ? (
+            <SectionCard title="Team reports">
+              <EmptyState
+                title="No reports match these filters"
+                description={
+                  isGeneralManager
+                    ? "Reports from everyone in the organisation appear here after they submit."
+                    : "Reports from people in your scope appear here after they submit."
+                }
+              />
+            </SectionCard>
+          ) : (
+            <div className="max-h-[60vh] space-y-4 overflow-y-auto">
+              {groupedByDate.map(([date, rows]) => (
+                <SectionCard key={date} title={shortDate(date)}>
+                  <div className="space-y-2">
+                    {rows.map((row) => (
+                      <div
+                        key={row.id}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2"
+                        onClick={() => setReviewing(row)}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">{row.employeeName || "Employee"}</p>
+                          <p className="text-xs text-muted-foreground">{row.totalHours}h</p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusBadge status={row.status} />
+                          <StatusBadge status={row.reviewStatus} />
+                          {row.escalated ? (
+                            <StatusBadge status="escalated" tone="warning" />
+                          ) : null}
+                          {actionFor(row)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </SectionCard>
+              ))}
+            </div>
+          )}
+        </>
       ) : (
         <SectionCard title="Team reports" description="Employees see only their own work.">
           <p className="text-sm text-muted-foreground">

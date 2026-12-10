@@ -128,15 +128,15 @@ function onboardingDestination(
   return null;
 }
 
-async function enforceOnboardingGate(session: AuthSession) {
-  const pathname = await currentPathname();
+async function enforceOnboardingGate(session: AuthSession, routePathname?: string) {
+  const pathname = routePathname ?? (await currentPathname());
   if (!pathname) return;
   const status = await employmentStatus(session);
   const destination = onboardingDestination(status, pathname);
   if (destination) throw redirect({ to: destination });
 }
 
-export async function requireAuth() {
+export async function requireAuth(routePathname?: string) {
   const session = await getIsomorphicSession();
   if (!session) {
     const pathname = await currentPathname();
@@ -152,12 +152,12 @@ export async function requireAuth() {
       },
     });
   }
-  await enforceOnboardingGate(session);
+  await enforceOnboardingGate(session, routePathname);
   return session;
 }
 
 export async function requireAuthForPath(pathname: string) {
-  const session = await requireAuth();
+  const session = await requireAuth(pathname);
   const allowed = rolesForPath(pathname);
   if (allowed && !allowed.includes(session.user.role)) {
     throw redirect({ to: "/unauthorized" });

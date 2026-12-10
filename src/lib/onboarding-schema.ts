@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { OnboardingFormValues, OnboardingStepId } from "@/types/onboarding";
+import { ONBOARDING_STEPS, type OnboardingFormValues, type OnboardingStepId } from "@/types/onboarding";
 
 export const INDIAN_STATES = [
   "Andhra Pradesh",
@@ -395,6 +395,18 @@ export function validateOnboardingStep(
     if (!fieldErrors[key]) fieldErrors[key] = issue.message;
   }
   return { success: false, fieldErrors };
+}
+
+/**
+ * Shared across every role: the Personal tab prompt and the complete-profile
+ * gate must agree on what "incomplete" means, so both call this instead of
+ * each checking their own fields. A profile is complete only once every
+ * onboarding step (other than the final declaration) passes validation.
+ */
+export function isProfileIncomplete(values: OnboardingFormValues) {
+  return ONBOARDING_STEPS.some(
+    (step) => step.id !== "review" && !validateOnboardingStep(step.id, values).success,
+  );
 }
 
 export function aadhaarLast4(value: string, onFile: boolean): string | null {

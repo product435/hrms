@@ -23,11 +23,13 @@ import {
   digitsOnly,
   emptyOnboardingForm,
   formatIfscInput,
+  isProfileIncomplete,
   latestAdultDob,
   validateOnboardingStep,
 } from "@/lib/onboarding-schema";
 import { onboardingService } from "@/services/onboardingService";
 import { useSession } from "@/hooks/useSession";
+import { queryKeys } from "@/lib/query-keys";
 import {
   ONBOARDING_STEPS,
   type OnboardingFormValues,
@@ -50,11 +52,14 @@ export const Route = createFileRoute("/complete-profile")({
 
 const selectClass = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
+const ACTIVE_STATUSES = new Set(["active", "probation", "notice", "on-leave", "resigned"]);
+
 function stepOpen(
   status: string,
   submissionStatus: string,
   flags: Record<string, string>,
   stepId: OnboardingStepId,
+  profileIncomplete?: boolean,
 ) {
   if (status === "pending_approval" && (submissionStatus === "draft" || submissionStatus === ""))
     return true;
@@ -63,6 +68,7 @@ function stepOpen(
     if (stepId === "education") return "education" in flags || "experience" in flags;
     return stepId in flags;
   }
+  if (ACTIVE_STATUSES.has(status) && profileIncomplete) return true;
   return false;
 }
 
@@ -86,10 +92,9 @@ function CompleteProfilePage() {
     if (!draft.data || hydrated) return;
     form.reset(draft.data);
     setHydrated(true);
-    const active = ["active", "probation", "notice", "on-leave", "resigned"].includes(
-      draft.data.employmentStatus,
-    );
-    if (active) {
+    const active = ACTIVE_STATUSES.has(draft.data.employmentStatus);
+    const profileIncomplete = isProfileIncomplete(draft.data);
+    if (active && !profileIncomplete) {
       void navigate({ to: "/profile-status" });
       return;
     }
@@ -114,6 +119,7 @@ function CompleteProfilePage() {
         draft.data.submissionStatus,
         draft.data.sectionFlags,
         step.id,
+        isProfileIncomplete(draft.data),
       )
     : false;
 
@@ -126,7 +132,14 @@ function CompleteProfilePage() {
       if (!validateOnboardingStep(step.id, current).success) return;
       void onboardingService
         .saveStep(step.id, withPermanentCopy(current))
-        .then(() => setSavedLabel("Draft saved"))
+        .then(() => {
+          setSavedLabel("Draft saved");
+          if (draft.data) {
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.employees.detail(draft.data.employeeId),
+            });
+          }
+        })
         .catch(() => setSavedLabel(""));
     }, 900);
     return () => window.clearTimeout(handle);
@@ -165,6 +178,11 @@ function CompleteProfilePage() {
       await onboardingService.saveStep(step.id, current);
       setSavedLabel("Draft saved");
       setFieldErrors({});
+      if (draft.data) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.employees.detail(draft.data.employeeId),
+        });
+      }
       return true;
     } catch (error) {
       toast.error("Could not save this step", {
@@ -195,6 +213,11 @@ function CompleteProfilePage() {
         description: "HR will review it before you get full access.",
       });
       await queryClient.invalidateQueries({ queryKey: ["onboarding-draft"] });
+      if (draft.data) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.employees.detail(draft.data.employeeId),
+        });
+      }
       void navigate({ to: "/profile-status" });
     },
     onError: (error) =>

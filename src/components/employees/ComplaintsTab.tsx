@@ -1,6 +1,17 @@
+import { useEffect, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { IconAction } from "@/components/common/IconAction";
 import { SectionCard } from "@/components/common/SectionCard";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -23,6 +34,8 @@ export function ComplaintsTab({
   onRaise,
   onStatusChange,
   onAssigneeChange,
+  onDelete,
+  isDeleting,
 }: {
   complaints: Complaint[] | undefined;
   canManageComplaints: boolean;
@@ -31,7 +44,19 @@ export function ComplaintsTab({
   onRaise: () => void;
   onStatusChange: (id: string, status: ComplaintStatus) => void;
   onAssigneeChange: (id: string, assignedTo: string | null) => void;
+  onDelete: (id: string) => void;
+  isDeleting: boolean;
 }) {
+  const [deleteTarget, setDeleteTarget] = useState<Complaint | null>(null);
+  // Closes the confirmation dialog once the deleted complaint is actually
+  // gone from the (query-invalidated) list the parent passes down -- the
+  // mutation itself lives in the parent, so this is how success is
+  // observed here without lifting this dialog's own open/closed state up.
+  useEffect(() => {
+    if (deleteTarget && !isDeleting && !(complaints ?? []).some((c) => c.id === deleteTarget.id)) {
+      setDeleteTarget(null);
+    }
+  }, [complaints, deleteTarget, isDeleting]);
   return (
     <TabsContent value="complaints" className="mt-4">
       <SectionCard
@@ -66,7 +91,20 @@ export function ComplaintsTab({
                     </p>
                   ) : null}
                 </div>
-                <StatusBadge status={complaint.status} />
+                <div className="flex shrink-0 items-center gap-2">
+                  <StatusBadge status={complaint.status} />
+                  {isOwnProfile ? (
+                    <IconAction
+                      label="Delete"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      disabled={isDeleting}
+                      onClick={() => setDeleteTarget(complaint)}
+                    >
+                      <Trash2 />
+                    </IconAction>
+                  ) : null}
+                </div>
               </div>
               {canManageComplaints ? (
                 <div className="flex flex-wrap items-center gap-3">
@@ -127,6 +165,38 @@ export function ComplaintsTab({
           ) : null}
         </ul>
       </SectionCard>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => {
+          if (!next && !isDeleting) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this complaint?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget
+                ? `"${deleteTarget.subject}" will be permanently removed. This cannot be undone.`
+                : "This permanently removes the record."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)} disabled={isDeleting}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (deleteTarget) onDelete(deleteTarget.id);
+              }}
+              disabled={isDeleting}
+            >
+              {isDeleting ? "Deleting…" : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </TabsContent>
   );
 }

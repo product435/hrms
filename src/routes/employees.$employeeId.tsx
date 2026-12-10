@@ -458,6 +458,18 @@ function EmployeeDetailPage() {
       }),
   });
 
+  const deleteComplaint = useMutation({
+    mutationFn: (id: string) => complaintsService.delete(id),
+    onSuccess: () => {
+      toast.success("Complaint deleted");
+      void queryClient.invalidateQueries({ queryKey: queryKeys.complaints.byEmployee(employeeId) });
+    },
+    onError: (e) =>
+      toast.error("Could not delete the complaint", {
+        description: e instanceof Error ? e.message : "Supabase request failed.",
+      }),
+  });
+
   const assignableEmployees = useQuery({
     queryKey: queryKeys.employees.assignable,
     queryFn: () => employeeService.list(),
@@ -596,6 +608,8 @@ function EmployeeDetailPage() {
             onAssigneeChange={(id, assignedTo) =>
               updateComplaintAssignee.mutate({ id, assignedTo })
             }
+            onDelete={(id) => deleteComplaint.mutate(id)}
+            isDeleting={deleteComplaint.isPending}
           />
         </Tabs>
       </div>

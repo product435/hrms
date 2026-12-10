@@ -32,7 +32,7 @@ export function AttendanceTab({
           ) : null
         }
       >
-        <ul className="divide-y divide-border">
+        <ul className="max-h-[60vh] divide-y divide-border overflow-y-auto">
           {(records ?? []).map((record) => (
             <li key={record.id} className="flex items-center gap-3 px-5 py-3.5">
               <div className="min-w-0 flex-1">

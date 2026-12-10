@@ -70,4 +70,19 @@ export const complaintsService = {
       .eq("id", id);
     if (error) throw error;
   },
+  // Row delete is RLS-gated by employee_complaints_self_delete (own
+  // complaint only) or employee_complaints_admin_hr_all (admin/hr, any
+  // complaint in their organisation) -- same "no row -> not allowed"
+  // shape as deleteTicket/deleteDocument in workplaceService.ts.
+  async delete(id: string) {
+    if (!isSupabaseConfigured || !supabase) throw new Error("Supabase is not configured.");
+    const { data, error } = await supabase
+      .from("employee_complaints")
+      .delete()
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("You cannot delete this complaint.");
+  },
 };

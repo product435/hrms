@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, FileText, Upload } from "lucide-react";
+import { Eye, FileText, Trash2, Upload } from "lucide-react";
 import { IconAction } from "@/components/common/IconAction";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -126,6 +127,20 @@ function DocumentsPage() {
       }),
   });
 
+  const [deleteTarget, setDeleteTarget] = useState<DocumentItem | null>(null);
+  const deleteDocument = useMutation({
+    mutationFn: (id: string) => workplaceService.deleteDocument(id),
+    onSuccess: () => {
+      toast.success("Document deleted");
+      setDeleteTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ["documents"] });
+    },
+    onError: (error) =>
+      toast.error("Could not delete the document", {
+        description: error instanceof Error ? error.message : "Try again.",
+      }),
+  });
+
   const columns = useMemo<Column<DocumentItem>[]>(
     () => [
       {
@@ -160,23 +175,39 @@ function DocumentsPage() {
         header: "Actions",
         align: "right",
         className: "pr-5",
-        cell: (row) => (
-          <div className="flex justify-end">
-            <IconAction
-              label={row.filePath ? "View" : "File not available"}
-              variant="outline"
-              disabled={
-                !row.filePath || (viewDocument.isPending && viewDocument.variables === row.filePath)
-              }
-              onClick={() => row.filePath && viewDocument.mutate(row.filePath)}
-            >
-              <Eye />
-            </IconAction>
-          </div>
-        ),
+        cell: (row) => {
+          const isOwnDocument = row.employeeId === (user.employeeId ?? user.id);
+          const canDelete = isOwnDocument || canManage;
+          return (
+            <div className="flex justify-end gap-1.5">
+              <IconAction
+                label={row.filePath ? "View" : "File not available"}
+                variant="outline"
+                disabled={
+                  !row.filePath ||
+                  (viewDocument.isPending && viewDocument.variables === row.filePath)
+                }
+                onClick={() => row.filePath && viewDocument.mutate(row.filePath)}
+              >
+                <Eye />
+              </IconAction>
+              {canDelete ? (
+                <IconAction
+                  label="Delete"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  disabled={deleteDocument.isPending}
+                  onClick={() => setDeleteTarget(row)}
+                >
+                  <Trash2 />
+                </IconAction>
+              ) : null}
+            </div>
+          );
+        },
       },
     ],
-    [viewDocument],
+    [viewDocument, user, canManage, deleteDocument.isPending],
   );
 
   return (
@@ -350,6 +381,40 @@ function DocumentsPage() {
               disabled={uploadForEmployee.isPending || !pendingFile || !uploadForm.employeeId}
             >
               {uploadForEmployee.isPending ? "Uploading…" : "Upload"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => {
+          if (!next && !deleteDocument.isPending) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this document?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget
+                ? `"${deleteTarget.name}" will be permanently removed. This cannot be undone.`
+                : "This permanently removes the record."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteDocument.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteTarget && deleteDocument.mutate(deleteTarget.id)}
+              disabled={deleteDocument.isPending}
+            >
+              {deleteDocument.isPending ? "Deleting…" : "Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>
