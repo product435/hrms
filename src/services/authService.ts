@@ -451,7 +451,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // Not one of Operational Manager's 20 permitted modules.
   "/shifts": ["admin", "general_manager", "hr", "dept_head", "team_lead"],
   "/leave": ALL_ROLES,
-  "/payroll": ["admin", "hr", "employee", "operational_manager"],
+  "/payroll": ["admin", "hr", "employee", "team_lead", "operational_manager"],
   "/expenses": ALL_ROLES,
   "/goals": ALL_ROLES,
   "/performance": ALL_ROLES,

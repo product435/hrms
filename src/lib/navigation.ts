@@ -119,7 +119,7 @@ export const navSections: NavSection[] = [
         label: "Payroll",
         to: "/payroll",
         icon: BadgeIndianRupee,
-        roles: ["admin", "hr", "employee", "operational_manager"],
+        roles: ["admin", "hr", "employee", "team_lead", "operational_manager"],
       },
       { label: "Expenses", to: "/expenses", icon: Receipt, roles: ALL },
     ],
@@ -210,6 +210,7 @@ export const leadLabelOverrides: Record<string, string> = {
   "/employees": "My Team",
   "/leave": "Leave approvals",
   "/documents": "Team Documents",
+  "/payroll": "My Payroll",
 };
 
 export const deptHeadLabelOverrides: Record<string, string> = {

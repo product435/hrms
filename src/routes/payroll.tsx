@@ -117,7 +117,7 @@ function PayrollPage() {
     onError: (error) => payrollMutationError("Could not reject payroll run", error),
   });
   const { role, user, isSuperAdmin, isHr } = usePermissions();
-  const isSelfService = role === "employee";
+  const isSelfService = role === "employee" || role === "team_lead";
   const canManagePayroll = isSuperAdmin || isHr;
   const canEditSalary = canManagePayroll;
   const [search, setSearch] = useState("");
